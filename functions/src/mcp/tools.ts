@@ -287,7 +287,7 @@ function pageInfo(result: ScanResult): Record<string, unknown> {
 
 // -------------------------------------------------------------------- stats
 
-const SECTIONS = ['totals', 'efficiency', 'battery', 'charging', 'parked_loss', 'records', 'regions', 'milestones', 'patterns'] as const;
+const SECTIONS = ['totals', 'efficiency', 'battery', 'charging', 'parked_loss', 'records', 'regions', 'milestones', 'patterns', 'setup'] as const;
 type Section = (typeof SECTIONS)[number];
 const DEFAULT_SECTIONS: readonly Section[] = ['totals', 'efficiency', 'battery', 'charging'];
 
@@ -334,6 +334,51 @@ function efficiencySection(st: Doc): Record<string, unknown> {
     ratedWhPerMiSource: st.kSource === 'default' ? 'model default (not enough charges to derive it)' : undefined,
     byOutsideTemp: list(st.byTemp).map((x) => ({ tempF: `${tempF(x.tempC)} to ${tempF((n(x.tempC) ?? 0) + 5)}`, ...bucket(x.b) })),
     byAvgSpeed: list(st.bySpeed).map((x) => ({ mph: `${n(x.mph)} to ${(n(x.mph) ?? 0) + 10}`, ...bucket(x.b) })),
+  });
+}
+
+/** Efficiency by setup (docs/SETUP.md): each accessory or wheel set against the miles without it, then every setup in order. */
+function setupSection(su: Doc | undefined, year: number | undefined): Record<string, unknown> {
+  if (year !== undefined) return { note: 'Setup figures cover the whole history: call get_stats without a year.' };
+  const list = (v: unknown): Doc[] => (Array.isArray(v) ? (v as Doc[]) : []);
+  if (!su) return { note: 'Not computed yet. It is rebuilt when a fitment changes and nightly.' };
+  const items = list(su.byFitment);
+  const periods = list(su.periods);
+  if (items.length === 0 && periods.length === 0) {
+    return { note: 'No roof rack, tent or wheel set has been logged for this vehicle. Fitments are added in the app, under Settings.' };
+  }
+  const thin = items.some((x) => x.enough !== true) || periods.some((x) => x.enough !== true);
+  return clean({
+    items: items.map((x) => {
+      const full = x.enough === true;
+      return clean({
+        name: s(x.name),
+        kind: s(x.kind),
+        distanceMiFitted: r(x.miFitted),
+        whPerMiWith: full ? r(x.withWhPerMi) : undefined,
+        whPerMiWithout: full ? r(x.withoutWhPerMi) : undefined,
+        changePct: full ? r(x.deltaPct, 1) : undefined,
+        enoughDriving: full ? undefined : false,
+      });
+    }),
+    periods: periods.map((x) => {
+      const full = x.enough === true;
+      return clean({
+        setup: s(x.label),
+        from: s(x.from),
+        to: s(x.to) ?? 'now',
+        distanceMi: r(x.mi),
+        drives: n(x.drives),
+        whPerMi: full ? r(x.netWhPerMi) : undefined,
+        whPerMiTempAdjusted: full ? r(x.tempAdjWhPerMi) : undefined,
+        avgOutsideTempF: tempF(x.avgTempC),
+        enoughDriving: full ? undefined : false,
+      });
+    }),
+    note:
+      'Net consumption while driving; changePct is with against without, positive = uses more. Item figures and whPerMiTempAdjusted are evened out for ' +
+      'outside temperature where the data allows.' +
+      (thin ? ' Where enoughDriving is false there are too few miles to compare.' : ''),
   });
 }
 
@@ -1004,7 +1049,8 @@ export function buildTools(ctx: ToolContext): ToolDef[] {
       'by temperature and speed. battery: capacity now and new, degradation, range at 100%, projection (lifetime only). ' +
       'charging: AC/DC split, cost per kWh, top places, fast-charge power curve. parked_loss: battery lost while parked. ' +
       'records: longest drive, top speed, biggest charge and more, with ids. regions: states, provinces and countries visited, ' +
-      'top destinations. milestones: dated firsts and round numbers (lifetime only). patterns: by weekday and hour. Recomputed nightly.',
+      'top destinations. milestones: dated firsts and round numbers (lifetime only). patterns: by weekday and hour. setup: efficiency ' +
+      'with and without each roof rack, tent or wheel set, and for every setup the car has had (lifetime only). Recomputed nightly.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1033,7 +1079,7 @@ export function buildTools(ctx: ToolContext): ToolDef[] {
             : `No statistics for ${year} for ${vehicleLabel(v)}. Its data runs from ${localDay(v.d.totals?.firstAt, zone) ?? '?'} to ${localDay(v.d.totals?.lastAt, zone) ?? '?'}.`,
         );
       }
-      const build: Record<Section, () => unknown> = {
+      const build: Record<Section, () => unknown | Promise<unknown>> = {
         totals: () => totalsSection(st),
         efficiency: () => efficiencySection(st),
         battery: () => batterySection(st, v.d),
@@ -1046,6 +1092,7 @@ export function buildTools(ctx: ToolContext): ToolDef[] {
             ? (st.milestones as Doc[]).map((m) => clean({ day: s(m.day), what: s(m.label) }))
             : { note: 'Milestones are lifetime figures: call get_stats without a year.' },
         patterns: () => patternsSection(st),
+        setup: async () => setupSection(year === undefined ? (await fs.doc(`vehicles/${v.vin}/stats/setup`).get()).data() : undefined, year),
       };
       const out: Record<string, unknown> = {
         vehicle: vehicleRef(v),
@@ -1055,7 +1102,7 @@ export function buildTools(ctx: ToolContext): ToolDef[] {
         lastDay: localDay(st.lastAt, zone),
         computedAt: localTime(st.computedAt, zone),
       };
-      for (const section of sections) out[section] = build[section]();
+      for (const section of sections) out[section] = await build[section]();
       return clean(out);
     },
   };

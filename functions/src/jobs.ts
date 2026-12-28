@@ -110,9 +110,11 @@ const num = (v: unknown): number | undefined => (typeof v === 'number' && Number
 /**
  * The 03:00 hour of the household's day: first Tesla's charging bills become
  * the cost of the matching fast charges, then the insights are recomputed for
- * every linked, unsold vehicle (sold vehicles are never recomputed here). A
- * vehicle with nothing new since its last run costs two reads; otherwise one
- * read per drive and charge. Never throws.
+ * every linked, unsold vehicle (sold vehicles are never recomputed here),
+ * `stats/setup` with them (docs/SETUP.md). A vehicle with nothing new since
+ * its last run costs two reads, and a few more to see that its fitments are
+ * the ones `stats/setup` was built from; otherwise one read per drive and
+ * charge. Never throws.
  */
 export async function runNightly(fs: Firestore, now: number, timezone: string, billing?: BillingApi): Promise<void> {
   if (localParts(now, timezone).hour !== STATS_HOUR) return;

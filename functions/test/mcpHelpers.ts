@@ -45,6 +45,7 @@ function compare(a: unknown, b: unknown): number {
   if (a instanceof Timestamp && b instanceof Timestamp) return a.seconds - b.seconds || a.nanoseconds - b.nanoseconds;
   if (typeof a === 'number' && typeof b === 'number') return a - b;
   if (typeof a === 'string' && typeof b === 'string') return a < b ? -1 : a > b ? 1 : 0;
+  if (typeof a === 'boolean' && typeof b === 'boolean') return Number(a) - Number(b);
   throw new Error('fake Firestore: cannot compare these values');
 }
 
@@ -55,6 +56,9 @@ class FakeDocRef {
   ) {}
   get id(): string {
     return this.path.slice(this.path.lastIndexOf('/') + 1);
+  }
+  collection(name: string): FakeCollection {
+    return this.store.collection(`${this.path}/${name}`);
   }
   async get(): Promise<FakeSnap> {
     this.store.reads++;
@@ -90,7 +94,15 @@ class FakeSnap {
     if (!this.value) return undefined;
     if (!this.fields) return clone(this.value);
     const out: Data = {};
-    for (const f of this.fields) if (this.value[f] !== undefined) out[f] = clone(this.value[f]);
+    for (const f of this.fields) {
+      const v = field(this.value, f);
+      if (v === undefined) continue;
+      // A mask such as 'series.battery' keeps that one nested field, as Firestore does.
+      const parts = f.split('.');
+      let into = out;
+      for (const part of parts.slice(0, -1)) into = (into[part] ??= {}) as Data;
+      into[parts[parts.length - 1]!] = clone(v);
+    }
     return out;
   }
 }

@@ -161,6 +161,17 @@ async function seed(fs: Firestore): Promise<void> {
     mileage: { perDay30: 22.34, perDay365: 18.2, projectedYearMi: 6643, series: [] },
     milestones: [{ key: 'odo_30000', label: '30,000 miles', day: day(24) }, { key: 'region_US-OR', label: 'First drive in Oregon', day: day(10) }],
   });
+  await fs.doc(`vehicles/${VIN_3}/stats/setup`).set({
+    v: 1, updatedAt: at('2024-07-01', 3), key: 'synthetic',
+    periods: [
+      { key: '2024-06-01', label: 'No accessories', from: '2024-06-01', to: '2024-06-10', fitmentIds: [], mi: 310.4, drives: 9, netWhPerMi: 248.2, tempAdjWhPerMi: 251.6, avgTempC: 20, enough: true },
+      { key: '2024-06-10', label: 'Roof rack, Winter set', from: '2024-06-10', fitmentIds: ['f1', 'f2'], mi: 60, drives: 4, netWhPerMi: 301.3, avgTempC: 5, enough: false },
+    ],
+    byFitment: [
+      { id: 'f1', name: 'Roof rack', kind: 'rack', miFitted: 360.2, withWhPerMi: 281.4, withoutWhPerMi: 249.6, deltaPct: 12.7, enough: true },
+      { id: 'f2', name: 'Winter set', kind: 'wheels', miFitted: 60, withWhPerMi: 301.3, enough: false },
+    ],
+  });
   await fs.doc(`vehicles/${VIN_3}/stats/year_2024`).set({
     scope: 'year', year: 2024, computedAt: at('2024-07-01', 3), v: 1, firstAt: at(day(1), 8), lastAt: at(day(25), 8), k: 245.123, kSource: 'default',
     totals: { driveCount: 25, distanceMi: 670.4, driveDurationS: 57600, chargeCount: 4, energyAddedKwh: 115.76, cost: 37.93, netWhPerMi: 255.6 },
@@ -626,6 +637,23 @@ describe.each(backends.filter((b) => b.enabled))('mcp tools on the $name', (back
       expect(out.efficiency.ratedWhPerMiSource).toContain('model default');
       expect(out.battery.note).toContain('without a year');
       expect(out.milestones.note).toContain('without a year');
+    });
+
+    it('returns efficiency by setup, compact, and holds back figures with too little driving behind them', async () => {
+      const out = await run('get_stats', { vehicle: '0003', sections: ['setup'] });
+      expect(out.setup.items).toEqual([
+        { name: 'Roof rack', kind: 'rack', distanceMiFitted: 360, whPerMiWith: 281, whPerMiWithout: 250, changePct: 12.7 },
+        { name: 'Winter set', kind: 'wheels', distanceMiFitted: 60, enoughDriving: false },
+      ]);
+      expect(out.setup.periods).toEqual([
+        { setup: 'No accessories', from: '2024-06-01', to: '2024-06-10', distanceMi: 310, drives: 9, whPerMi: 248, whPerMiTempAdjusted: 252, avgOutsideTempF: 68 },
+        { setup: 'Roof rack, Winter set', from: '2024-06-10', to: 'now', distanceMi: 60, drives: 4, avgOutsideTempF: 41, enoughDriving: false },
+      ]);
+      expect(out.setup.note).toContain('positive = uses more');
+      expect(JSON.stringify(out.setup)).not.toContain('f1');
+      // Not part of the default answer, and lifetime only.
+      expect((await run('get_stats', { vehicle: '0003' })).setup).toBeUndefined();
+      expect((await run('get_stats', { vehicle: '0003', year: 2024, sections: ['setup'] })).setup.note).toContain('without a year');
     });
 
     it('explains missing statistics and bad arguments', async () => {

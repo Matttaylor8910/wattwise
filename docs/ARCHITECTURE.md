@@ -300,7 +300,7 @@ Filters other than the date range run in memory, so no composite index is needed
 | `get_charge` | `charges/{id}` | One session in full; optional power and battery curve |
 | `list_trips` | `stats/trips` | Date range, region, minimum distance, limit, cursor |
 | `get_trip` | `stats/trips`, `drives`, `charges` | One trip with the drives and charges inside it |
-| `get_stats` | `stats/lifetime`, `stats/year_{YYYY}` | Chosen sections: totals, efficiency, battery, charging, parked_loss, records, regions, milestones, patterns |
+| `get_stats` | `stats/lifetime`, `stats/year_{YYYY}`, `stats/setup` | Chosen sections: totals, efficiency, battery, charging, parked_loss, records, regions, milestones, patterns, setup |
 | `monthly_summary` | `monthly` | Up to 60 months of miles, drives, kWh, cost and the AC / DC split, with a total |
 | `whoami` | `users/{uid}`, `vehicles` | Role, connected app, access (read-only, or read plus commands), timezone |
 

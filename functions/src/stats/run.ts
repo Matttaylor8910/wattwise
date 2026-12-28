@@ -6,12 +6,14 @@
  * payload small, not the count), plus about twenty small reads, and one write
  * per stats document (lifetime, one per year, trips, drain).
  */
+import { createHash } from 'node:crypto';
 import { Timestamp, type DocumentData, type Firestore, type Query } from 'firebase-admin/firestore';
 import { loadAppConfig, loadPlaces } from '../firebase';
 import type { Place, VehicleModel } from '../types';
 import { dayKey } from '../util/time';
 import { vinTail } from '../util/units';
 import { buildStats } from './build';
+import { SETUP_VERSION, buildSetup, toStatFitment, type SetupStats, type StatFitment } from './setup';
 import { STATS_VERSION, type ScopeStats, type StatCharge, type StatDaily, type StatDrive, type StatsInput, type StatsOutput } from './types';
 
 const DRIVE_FIELDS = [
@@ -23,6 +25,11 @@ const CHARGE_FIELDS = [
   'startAt', 'endAt', 'durationS', 'day', 'month', 'year', 'startBattery', 'endBattery', 'startRangeMi', 'endRangeMi',
   'energyAddedKwh', 'type', 'maxPowerKw', 'cost', 'lat', 'lng', 'place', 'odometerMi', 'series',
 ];
+/** What `stats/setup` needs of a drive and a charge: no routes, positions or power series. */
+const SETUP_DRIVE_FIELDS = ['startAt', 'endAt', 'durationS', 'distanceMi', 'day', 'month', 'year', 'startRangeMi', 'endRangeMi', 'outsideTempC', 'series.battery'];
+const SETUP_CHARGE_FIELDS = ['startAt', 'endAt', 'durationS', 'day', 'month', 'year', 'startBattery', 'endBattery', 'startRangeMi', 'endRangeMi', 'energyAddedKwh', 'type'];
+/** How long a recompute of `stats/setup` that is under way keeps a second one for the same inputs from starting. */
+export const SETUP_CLAIM_MS = 120_000;
 const PAGE = 1000;
 /** Daily documents re-read each run; older gaps keep the annotation they were given. */
 const DAILY_LOOKBACK_DAYS = 14;
@@ -211,6 +218,8 @@ export async function writeStats(fs: Firestore, vin: string, docs: readonly Stat
 export interface StatsRun {
   vin: string;
   outcome: 'written' | 'unchanged' | 'skipped';
+  /** What happened to `stats/setup` on this run. */
+  setup?: SetupRun['outcome'] | 'error';
   reason?: string;
   drives?: number;
   charges?: number;
@@ -246,16 +255,123 @@ export async function computeVehicleStats(fs: Firestore, vin: string, now: numbe
     const lastRecorded = ms(v.totals?.lastAt) ?? 0;
     const sameCounts =
       life.totals?.driveCount === v.totals?.driveCount && life.totals?.chargeCount === v.totals?.chargeCount;
-    if (sameCounts && (ms(life.lastAt) ?? 0) >= lastRecorded) return { vin, outcome: 'unchanged' };
+    if (sameCounts && (ms(life.lastAt) ?? 0) >= lastRecorded) {
+      // No new drive, but the fitments may have changed without the trigger finishing: three small reads to find out.
+      const setup = await computeVehicleSetup(fs, vin, now, { timezone: opts.timezone });
+      return { vin, outcome: 'unchanged', setup: setup.outcome };
+    }
   }
 
   const timezone = opts.timezone ?? (await loadAppConfig(fs)).timezone;
   const places = opts.places ?? (await loadPlaces(fs));
   const model = MODELS.includes(v.model) ? (v.model as VehicleModel) : undefined;
-  const input = await loadStatsInput(fs, vin, { timezone, places, model, now });
+  const [input, fitments] = await Promise.all([loadStatsInput(fs, vin, { timezone, places, model, now }), loadFitments(fs, vin)]);
   const docs = toDocuments(buildStats(input));
+  // The history is in hand: `stats/setup` rides along in the same batch.
+  let setup: StatsRun['setup'] = 'written';
+  try {
+    docs.push(setupDocument(buildSetup({ drives: input.drives, charges: input.charges, fitments, timezone, model, now }), setupKey(fitments, v, timezone)));
+  } catch {
+    setup = 'error';
+  }
   await writeStats(fs, vin, docs);
-  return { vin, outcome: 'written', drives: input.drives.length, charges: input.charges.length, docs: docs.length, ms: Date.now() - started };
+  return { vin, outcome: 'written', setup, drives: input.drives.length, charges: input.charges.length, docs: docs.length, ms: Date.now() - started };
+}
+
+// -------------------------------------------------------------------- setup
+
+export async function loadFitments(fs: Firestore, vin: string): Promise<StatFitment[]> {
+  const snap = await fs.collection(`vehicles/${vin}/fitments`).get();
+  return snap.docs.map((doc) => toStatFitment(doc.id, doc.data())).filter((f): f is StatFitment => f !== undefined);
+}
+
+/**
+ * Names the inputs of `stats/setup`: the fitments, how much history the
+ * vehicle has, the timezone and the builder version. Two runs with the same
+ * key would write the same figures.
+ */
+export function setupKey(fitments: readonly StatFitment[], vehicle: DocumentData, timezone: string): string {
+  const rows = [...fitments].sort((a, b) => (a.id < b.id ? -1 : 1)).map((f) => [f.id, f.kind, f.name, f.fittedOn, f.removedOn ?? '']);
+  const t = vehicle.totals ?? {};
+  const history = [num(t.driveCount) ?? 0, num(t.chargeCount) ?? 0, ms(t.lastAt) ?? 0];
+  return createHash('sha256').update(JSON.stringify([SETUP_VERSION, timezone, history, rows])).digest('hex').slice(0, 24);
+}
+
+/** `stats/setup` as stored (docs/SETUP.md), with the key of the inputs it was built from. */
+export function setupDocument(setup: SetupStats, key: string): StatsDocument {
+  const data: DocumentData = { ...setup, updatedAt: ts(setup.updatedAt), key };
+  return { id: 'setup', data, bytes: JSON.stringify(data).length };
+}
+
+/** The history `stats/setup` needs, read with a narrow field mask: one read per drive and charge, a small payload. */
+export async function loadSetupHistory(fs: Firestore, vin: string): Promise<{ drives: StatDrive[]; charges: StatCharge[] }> {
+  const base = fs.doc(`vehicles/${vin}`);
+  const [driveRows, chargeRows] = await Promise.all([
+    readAll(base.collection('drives').select(...SETUP_DRIVE_FIELDS)),
+    readAll(base.collection('charges').select(...SETUP_CHARGE_FIELDS)),
+  ]);
+  const drives: StatDrive[] = [];
+  for (const r of driveRows) {
+    const d = toStatDrive(r.id, r.data);
+    if (!d) continue;
+    // Only the battery trace was read (it reveals a charge nobody logged); the builder asks for nothing else of the series.
+    const battery = nums(r.data.series?.battery);
+    if (battery) d.series = { t: [], speed: [], battery };
+    drives.push(d);
+  }
+  return { drives, charges: chargeRows.map((r) => toStatCharge(r.id, r.data)).filter((c): c is StatCharge => c !== undefined) };
+}
+
+export interface SetupRun {
+  vin: string;
+  /** `in progress`: another run for the same inputs started moments ago. `superseded`: the fitments changed again while this one ran. */
+  outcome: 'written' | 'unchanged' | 'in progress' | 'superseded' | 'skipped';
+  reason?: string;
+  fitments?: number;
+  drives?: number;
+  periods?: number;
+  ms?: number;
+}
+
+/**
+ * Recompute `stats/setup` for one vehicle, sold or not. Safe to call for
+ * every fitment write: when the document on disk was built from the same
+ * inputs nothing is read beyond the vehicle, its fitments and that document,
+ * and of two calls racing over one change (a wheel swap is two writes) only
+ * the first reads the history. A vehicle with no fitments gets empty arrays.
+ */
+export async function computeVehicleSetup(fs: Firestore, vin: string, now: number, opts: { force?: boolean; timezone?: string } = {}): Promise<SetupRun> {
+  const started = Date.now();
+  const ref = fs.doc(`vehicles/${vin}/stats/setup`);
+  const [vSnap, fitments] = await Promise.all([fs.doc(`vehicles/${vin}`).get(), loadFitments(fs, vin)]);
+  const v = vSnap.data();
+  if (!v) return { vin, outcome: 'skipped', reason: 'unknown vehicle' };
+  const timezone = opts.timezone ?? (await loadAppConfig(fs)).timezone;
+  const key = setupKey(fitments, v, timezone);
+
+  const claim = await fs.runTransaction(async (tx): Promise<'claimed' | 'unchanged' | 'in progress'> => {
+    const cur = (await tx.get(ref)).data();
+    if (!opts.force) {
+      if (cur?.key === key) return 'unchanged';
+      if (cur?.claim?.key === key && now - (ms(cur.claim.at) ?? 0) < SETUP_CLAIM_MS) return 'in progress';
+    }
+    tx.set(ref, { claim: { key, at: ts(now) } }, { merge: true });
+    return 'claimed';
+  });
+  if (claim !== 'claimed') return { vin, outcome: claim, fitments: fitments.length };
+
+  const model = MODELS.includes(v.model) ? (v.model as VehicleModel) : undefined;
+  // With nothing fitted there is nothing to compare, and no reason to read the history.
+  const history = fitments.length > 0 ? await loadSetupHistory(fs, vin) : { drives: [], charges: [] };
+  const setup = buildSetup({ ...history, fitments, timezone, model, now });
+  const doc = setupDocument(setup, key);
+  const wrote = await fs.runTransaction(async (tx) => {
+    // A later change claimed the document for other inputs: its run writes, not this one.
+    if ((await tx.get(ref)).data()?.claim?.key !== key) return false;
+    tx.set(ref, doc.data);
+    return true;
+  });
+  return { vin, outcome: wrote ? 'written' : 'superseded', fitments: fitments.length, drives: history.drives.length, periods: setup.periods.length, ms: Date.now() - started };
 }
 
 /** Every vehicle that is linked and not sold. One failure never stops the others. */

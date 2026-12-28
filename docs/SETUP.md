@@ -58,18 +58,22 @@ rules cannot query a collection. The rules enforce types, enum values, lengths, 
 
 ## `vehicles/{vin}/stats/setup` (member-readable; server writes)
 
-Built nightly with the other stats. Until it exists the app says so and shows the fitments alone.
+Built by `functions/src/stats/setup.ts` whenever a fitment is written (see "When it is computed"), and
+nightly with the other stats. Until it exists the app says so and shows the fitments alone.
 
 ```ts
 {
   updatedAt: Timestamp,
+  v: number,                  // builder version; a change means recompute
+  key: string,                // names the inputs it was built from (fitments, amount of history, timezone, v)
+  claim?: { key: string, at: Timestamp },   // a recompute is under way; gone when it finishes. Clients ignore it
   // The car's history cut at every day the setup changed, oldest first.
   periods: [{
     key: string,              // stable id for the period, e.g. its `from` day
-    label: string,            // 'Winter steelies, Mars roof rack'
+    label: string,            // 'Mars roof rack + Aeroblade tent, Winter steelies'; 'No accessories' with nothing fitted
     from: string, to?: string,// days; no `to` = the current period
     fitmentIds: string[],     // every fitment on the car through the period
-    mi: number, drives: number,
+    mi: number, drives: number,   // every drive of the period; the Wh/mi figures use the drives that count toward efficiency
     netWhPerMi?: number,      // driving consumption over the period (STATS.md)
     tempAdjWhPerMi?: number,  // the same, corrected to the car's usual temperature mix, when there is enough data
     avgTempC?: number,
@@ -87,9 +91,50 @@ Built nightly with the other stats. Until it exists the app says so and shows th
 }
 ```
 
-`withWhPerMi`, `withoutWhPerMi` and `deltaPct` should use the temperature-adjusted figures when both
-sides have them, so a winter wheel set is not blamed for the cold. Distances are miles and
-consumption is Wh per mile; the app converts for display.
+`withWhPerMi`, `withoutWhPerMi` and `deltaPct` use the temperature-adjusted figures when both
+sides have them, so a winter wheel set is not blamed for the cold; otherwise all three are the plain
+figures. Distances are miles and consumption is Wh per mile; the app converts for display.
+
+### How it is worked out
+
+- **Same drives, same formula as the Efficiency page.** Consumption is net Wh/mi as in
+  [STATS.md](STATS.md): `sum(ratedMiUsed) * k / sum(distanceMi)` over the drives that count toward
+  efficiency, with the same `k`. One period covering the whole history equals `totals.netWhPerMi` of
+  `stats/lifetime`. `mi`, `drives` and `miFitted` count every drive.
+- **Days.** A drive belongs to the household-timezone day it started on, and a fitment covers
+  `[fittedOn, removedOn)`. A fitment removed on the day it was fitted was never on the car.
+- **Periods** are the maximal spans over which the set of fitted items does not change, from the
+  first drive (or the first fitment, if earlier) to now. An item is a kind and a case-insensitive
+  name, so taking a rack off and refitting it the same day does not start a new period. With no
+  fitments at all, `periods` and `byFitment` are empty arrays.
+- **`byFitment` is per item; periods carry the combinations.** "With" is every drive on a day the
+  item was fitted, "without" is every other drive. A tent on a rack counts toward both items, each
+  against the miles without that one item. For wheels, one set is on at a time, so "without" is the
+  miles on every other set, including stock wheels nobody logged.
+- **`enough`** (constants in `SETUP`, `functions/src/stats/setup.ts`): a side needs at least
+  **150 eligible miles over at least 10 eligible drives** (`enoughMi`, `enoughDrives`). A period is one
+  side. A rack, tent or other accessory needs both its "with" and its "without" side; a wheel set
+  needs only its own, since the app shows wheel sets side by side, and gets `withoutWhPerMi` and
+  `deltaPct` only when the other side has enough too. Figures may be present when `enough` is false;
+  the app does not show them.
+- **Temperature adjustment.** Each side's Wh/mi is worked out per 5 C bucket of outside temperature
+  (the buckets of `byTemp`), and both sides are then averaged with the same weights: the car's own
+  all-time eligible miles in each bucket. Only buckets where each side drove at least 20 miles
+  (`tempBucketMinMi`) are used, and if those buckets hold under half (`tempMinShare` 0.5) of the car's
+  miles with a known temperature, there is no adjusted figure. For a period the other side is the
+  car's whole history, so `tempAdjWhPerMi` is the period over the buckets it drove enough in.
+
+### When it is computed
+
+- **On every fitment write**: the Firestore trigger `setupOnFitmentWrite` (on
+  `vehicles/{vin}/fitments/{id}`) recomputes this one document, for sold vehicles too. It is idempotent
+  and cheap to repeat: `key` names the inputs, so a call that finds the document already built from the
+  same fitments and history stops after a handful of reads, and of two events for one change (a wheel
+  swap is two writes) the second sees the first's `claim` and stops. A claim older than two minutes
+  is ignored. A run whose claim was replaced by a later change does not write.
+- **Nightly**, for vehicles that are not sold: written with the other stats when there are new
+  drives or charges, and otherwise checked against `key` and rebuilt only if it is missing or stale.
+- **Backfill**: `npm run stats -- --all --commit` in `functions/` writes it for every vehicle, sold or not.
 
 The app also reads `fitments` directly to mark the days the setup changed on the efficiency-by-month
 chart and the range timeline.

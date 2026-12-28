@@ -1,5 +1,5 @@
 /**
- * Backfill or recompute the insights documents (docs/STATS.md).
+ * Backfill or recompute the insights documents (docs/STATS.md), `stats/setup` included (docs/SETUP.md).
  *
  *   npm run stats -- --all                 dry run for every vehicle: compute and summarise, write nothing
  *   npm run stats -- --vin 1234            one vehicle, by the last characters of its VIN or by its name
@@ -16,7 +16,8 @@ import { Firestore } from 'firebase-admin/firestore';
 import { GoogleAuth, OAuth2Client } from 'google-auth-library';
 import { loadAppConfig, loadPlaces } from '../firebase';
 import { buildStats } from '../stats/build';
-import { loadStatsInput, toDocuments, writeStats } from '../stats/run';
+import { loadFitments, loadStatsInput, setupDocument, setupKey, toDocuments, writeStats } from '../stats/run';
+import { buildSetup, type SetupStats } from '../stats/setup';
 import type { StatsOutput } from '../stats/types';
 import type { VehicleModel } from '../types';
 import { vinTail } from '../util/units';
@@ -77,6 +78,22 @@ function summarise(tail: string, name: string, sold: boolean, out: StatsOutput, 
   line('documents', sizes.map((s) => `${s.id} ${(s.bytes / 1024).toFixed(1)} KB`).join(', '));
 }
 
+/** Efficiency by setup: figures only, with a count in place of each accessory's name. */
+function summariseSetup(setup: SetupStats, fitments: number): void {
+  const line = (label: string, value: unknown): void => console.log(`  ${label.padEnd(22)} ${String(value)}`);
+  line('setup', `${fitments} fitment(s), ${setup.periods.length} period(s), ${setup.byFitment.length} item(s)`);
+  for (const p of setup.periods) {
+    console.log(
+      `      ${p.from} to ${p.to ?? 'now'}  ${p.fitmentIds.length} fitted, ${p.mi} mi, ${p.drives} drives, ${p.netWhPerMi ?? '-'} Wh/mi, adjusted ${p.tempAdjWhPerMi ?? '-'}${p.enough ? '' : ' (not enough)'}`,
+    );
+  }
+  for (const [i, f] of setup.byFitment.entries()) {
+    console.log(
+      `      ${f.kind} ${i + 1}: ${f.miFitted} mi fitted, with ${f.withWhPerMi ?? '-'}, without ${f.withoutWhPerMi ?? '-'} Wh/mi, ${f.deltaPct ?? '-'}%${f.enough ? '' : ' (not enough)'}`,
+    );
+  }
+}
+
 async function main(): Promise<number> {
   const { values } = parseArgs({
     options: {
@@ -115,10 +132,14 @@ async function main(): Promise<number> {
     const v = doc.data();
     const tail = vinTail(doc.id);
     const now = Date.now();
-    const input = await loadStatsInput(fs, doc.id, { timezone: config.timezone, places, model: v.model as VehicleModel | undefined, now });
+    const model = v.model as VehicleModel | undefined;
+    const [input, fitments] = await Promise.all([loadStatsInput(fs, doc.id, { timezone: config.timezone, places, model, now }), loadFitments(fs, doc.id)]);
     const out = buildStats(input);
     const docs = toDocuments(out);
+    const setup = buildSetup({ drives: input.drives, charges: input.charges, fitments, timezone: config.timezone, model, now });
+    docs.push(setupDocument(setup, setupKey(fitments, v, config.timezone)));
     summarise(tail, String(v.name ?? 'Tesla'), v.sold === true, out, docs);
+    summariseSetup(setup, fitments.length);
 
     const totals = v.totals ?? {};
     const drift =
@@ -142,7 +163,9 @@ async function main(): Promise<number> {
       life?.totals?.distanceMi === out.lifetime.totals.distanceMi &&
       life?.totals?.driveCount === out.lifetime.totals.driveCount &&
       Array.isArray(stored.get('trips')?.trips) &&
-      stored.get('trips')!.trips.length === out.trips.trips.length;
+      stored.get('trips')!.trips.length === out.trips.trips.length &&
+      Array.isArray(stored.get('setup')?.periods) &&
+      stored.get('setup')!.periods.length === setup.periods.length;
     console.log(`  written                ${docs.length} documents; read back ${back.size}: ${same ? 'match' : `MISMATCH ${missing.join(' ')}`}`);
     const stale = back.docs.map((d) => d.id).filter((id) => !docs.some((d) => d.id === id));
     if (stale.length > 0) console.log(`  not produced this run  ${stale.join(', ')} (left in place)`);

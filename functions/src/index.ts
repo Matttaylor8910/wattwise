@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { logger, setGlobalOptions } from 'firebase-functions/v2';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
+import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { assertMember, claimAccess as claim, membersCache, parseAccess, roleOf } from './access';
 import { CommandRefused } from './commands/allowlist';
@@ -16,7 +17,7 @@ import { runHourly } from './jobs';
 import { sendToUser, webPushSender } from './notify/send';
 import { invalidateRoster, refreshVehicle as refresh, runTick, syncRoster } from './poller/run';
 import { COMMAND_SECRETS, TESLA_CLIENT_ID, TESLA_CLIENT_SECRET, VAPID_PRIVATE_KEY, commandService, invalidateTeslaTokens, meter, runtime, teslaTokens } from './runtime';
-import { computeVehicleStats } from './stats/run';
+import { computeVehicleSetup, computeVehicleStats } from './stats/run';
 import { TeslaClient, type TokenProvider } from './tesla/client';
 import { modelFrom, yearFromVin } from './tesla/normalize';
 import { TeslaAuthError, buildAuthorizeUrl, exchangeCode, newState } from './tesla/oauth';
@@ -357,6 +358,26 @@ export const hourly = onSchedule(
     // The billing requests are free ones: put them in the usage document now, this instance may not live long.
     const tz = (await appConfigCache.get()).timezone;
     await meter.flush(db(), Date.now(), tz, true).catch(() => undefined);
+  },
+);
+
+// ---------------------------------------------------------------- Firestore
+
+/**
+ * A fitment was added, changed or deleted: recompute `stats/setup` for that vehicle (docs/SETUP.md) so the
+ * comparison is right within seconds, not after the nightly run. Sold vehicles included. A wheel swap is two
+ * writes and so two events; the second finds the first at work, or its result, and stops after three reads.
+ */
+export const setupOnFitmentWrite = onDocumentWritten(
+  { document: 'vehicles/{vin}/fitments/{id}', memory: '512MiB', timeoutSeconds: 120, maxInstances: 2, retry: false },
+  async (event) => {
+    const vin = event.params.vin;
+    try {
+      const run = await computeVehicleSetup(db(), vin, Date.now());
+      logger.info('setup stats', { ...run, vin: vinTail(vin) });
+    } catch (err) {
+      logger.error('setup stats failed', { vin: vinTail(vin), error: err instanceof Error ? err.message : String(err) });
+    }
   },
 );
 
