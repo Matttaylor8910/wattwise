@@ -1,0 +1,21 @@
+{
+  "name": "wattwise-teslascope-import",
+  "private": true,
+  "type": "module",
+  "description": "One-time importer: Teslascope CSV exports -> Firestore (see docs/ARCHITECTURE.md)",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "import": "tsx src/main.ts",
+    "test": "tsx --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@google-cloud/firestore": "^7.11.0",
+    "google-auth-library": "^9.15.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.8.0"
+  }
+}

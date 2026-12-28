@@ -1,0 +1,17 @@
+# Personal data exports (locations, VINs). Never commit.
+/imports/*
+!/imports/README.md
+!/imports/teslascope/
+/imports/teslascope/*
+!/imports/teslascope/.gitkeep
+node_modules/
+.env*
+.firebase/
+*.log
+.DS_Store
+keys/
+dist/
+lib/
+*.pem
+!web/public/.well-known/appspecific/com.tesla.3p.public-key.pem
+design/
