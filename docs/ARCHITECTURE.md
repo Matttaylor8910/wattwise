@@ -131,7 +131,8 @@ In-app history of what was sent. `{ type, title, body, url, vin?, sentAt: Timest
   startPlace?: string, endPlace?: string,   // names from `places`, filled when matched
   polyline?: string,                 // Google encoded polyline, precision 5, simplified (about 5 m tolerance)
   series?: { t: number[], speed: number[], battery: number[], power?: number[] }, // t = seconds from startAt, at most 240 points
-  source: 'teslascope' | 'live', sourceId?: string
+  source: 'teslascope' | 'live', sourceId?: string,
+  partial?: true                     // live only: the start or end was not observed
 }
 ```
 Imported drive ids are `ts_<teslascope id>`. Live ids are `<startAt epoch seconds>`.
@@ -175,6 +176,9 @@ harder (about 40 m tolerance). If a month would pass 900 KB, split into `YYYY-MM
 ### `usage/{YYYY-MM}` (member-readable; server writes)
 Running-cost meter.
 `{ month, teslaDataRequests: number, teslaWakes: number, teslaCommands: number, teslaListRequests: number, estTeslaUsd: number, days: { [day: string]: { data: number, wakes: number, list: number } } }`
+Also `throttled: boolean`, `throttleLevel: 0 | 1 | 2 | 3`, `creditUsd: number`, `updatedAt`. The list counters include every
+free request (vehicle list and cached probes). The poller slows down as the month's estimate nears Tesla's credit
+and stops paid requests before passing it.
 
 ## Callable functions (v2 `onCall`, region `us-central1`)
 
@@ -185,7 +189,7 @@ Every callable except `claimAccess` rejects non-members with `permission-denied`
 | `claimAccess` | `{}` | `{ allowed: boolean, role?: 'owner' \| 'member' }`; also creates `users/{uid}` if missing |
 | `teslaAuthUrl` | `{ redirectUri: string }` | `{ url: string }` |
 | `teslaExchange` | `{ code: string, state: string }` | `{ ok: true, vehicles: { vin: string, name: string }[] }` |
-| `teslaStatus` | `{}` | `{ linked: boolean, linkedAt?: number, partnerRegistered: boolean }` |
+| `teslaStatus` | `{}` | `{ linked: boolean, linkedAt?: number, partnerRegistered: boolean, needsRelink?: boolean }` |
 | `teslaUnlink` | `{}` | `{ ok: true }` |
 | `refreshVehicle` | `{ vin: string, wake?: boolean }` | `{ ok: boolean, state: string }` |
 | `sendTestPush` | `{}` | `{ sent: number }` |
