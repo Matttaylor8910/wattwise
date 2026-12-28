@@ -49,6 +49,10 @@ export interface ToolDef {
   title: string;
   description: string;
   inputSchema: JsonSchema;
+  /** The OAuth scope a connection must hold to see and call this tool. Default `read`. */
+  scope?: 'read' | 'control';
+  /** MCP tool annotations. Default: a read of this household's stored data. */
+  annotations?: { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean };
   run(args: Args, who: Principal): Promise<unknown>;
 }
 

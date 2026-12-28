@@ -1,7 +1,9 @@
 /**
  * The Wattwise MCP server: lets a household member point Claude (or any other
  * MCP client) at the site and ask about their vehicles, drives, charging and
- * trips, signing in with their phone the way they do in the app. Read-only.
+ * trips, signing in with their phone the way they do in the app. Read-only,
+ * unless the person also ticks "allow sending commands" when they connect:
+ * then the same connection can send the allowed vehicle commands.
  *
  * Hosting rewrites send these here (firebase.json):
  *   /api/mcp, /api/mcp/oauth/*      the endpoint and its OAuth server
@@ -12,6 +14,7 @@ import { getAuth } from 'firebase-admin/auth';
 import { logger } from 'firebase-functions/v2';
 import { onRequest } from 'firebase-functions/v2/https';
 import { appConfigCache, db, placesCache } from '../firebase';
+import { COMMAND_SECRETS, commandService } from '../runtime';
 import { MCP_PATH, OAUTH_PATH, publicBase } from './config';
 import { authorizationServerMetadata, OAuthServer, protectedResourceMetadata } from './oauth';
 import { McpProtocol } from './protocol';
@@ -101,7 +104,14 @@ function liveApp(): McpApp {
       log: (message, fields) => logger.info(message, fields ?? {}),
     });
     const protocol = new McpProtocol({
-      tools: buildTools({ fs, now: Date.now, config: () => appConfigCache.get(), places: () => placesCache.get() }),
+      tools: buildTools({
+        fs,
+        now: Date.now,
+        config: () => appConfigCache.get(),
+        places: () => placesCache.get(),
+        // Built on first use: the data tools need no secret and no Tesla client.
+        commands: { run: (req) => commandService().run(req), status: (vin, refresh) => commandService().status(vin, refresh) },
+      }),
       verifyAccessToken: (token) => oauth.verifyAccessToken(token),
       log: (level, message, fields) => logger[level](message, fields ?? {}),
     });
@@ -112,8 +122,10 @@ function liveApp(): McpApp {
 
 /**
  * Public by design: MCP clients arrive with no Google credentials, and every
- * data route checks its own bearer token. No secrets: it only reads Firestore.
+ * data route checks its own bearer token. The secrets are for the command
+ * tools only (the Tesla token refresh, and the push sender the refresh after a
+ * command may use); the timeout allows for a wake before a command.
  */
-export const mcp = onRequest({ invoker: 'public', cors: false, timeoutSeconds: 60, memory: '256MiB', maxInstances: 5 }, async (req, res) => {
+export const mcp = onRequest({ invoker: 'public', cors: false, timeoutSeconds: 120, memory: '256MiB', maxInstances: 5, secrets: COMMAND_SECRETS }, async (req, res) => {
   await liveApp().handle(req, res as unknown as HttpRes);
 });

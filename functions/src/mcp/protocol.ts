@@ -64,10 +64,19 @@ function descriptor(tool: ToolDef): object {
     title: tool.title,
     description: tool.description,
     inputSchema: tool.inputSchema,
-    // Every tool reads this household's own stored data and nothing else.
-    annotations: { title: tool.title, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    // Unless a tool says otherwise, it reads this household's own stored data and nothing else.
+    annotations: { title: tool.title, ...(tool.annotations ?? { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }) },
   };
 }
+
+/** Whether a connection's scopes cover a tool. */
+export function mayUse(tool: ToolDef, who: Principal): boolean {
+  return who.scopes.includes(tool.scope ?? 'read');
+}
+
+const NEEDS_CONTROL =
+  'This connection is read-only, so it cannot send commands to a car. To allow it, the person must disconnect Wattwise ' +
+  'in this app, connect it again, and tick "Also allow sending commands" on the Wattwise page.';
 
 function toolError(text: string): object {
   return { isError: true, content: [{ type: 'text', text }] };
@@ -83,6 +92,11 @@ export class McpProtocol {
   private async callTool(who: Principal, name: string, args: unknown): Promise<object> {
     const tool = this.deps.tools.find((t) => t.name === name);
     if (!tool) return toolError(`Unknown tool "${name.slice(0, 60)}". Call tools/list for what is available.`);
+    // Checked here, for every tool, so no tool can forget: a token without the scope never reaches run().
+    if (!mayUse(tool, who)) {
+      this.log('info', 'mcp tool refused', { tool: name, role: who.role, missingScope: tool.scope ?? 'read' });
+      return toolError(tool.scope === 'control' ? NEEDS_CONTROL : 'This connection is not allowed to use this tool.');
+    }
     const input = args && typeof args === 'object' && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
     const startedAt = Date.now();
     try {
@@ -127,7 +141,8 @@ export class McpProtocol {
       case 'ping':
         return ok(id, {});
       case 'tools/list':
-        return ok(id, { tools: this.deps.tools.map(descriptor) });
+        // A connection is shown only what it may call.
+        return ok(id, { tools: this.deps.tools.filter((t) => mayUse(t, who)).map(descriptor) });
       case 'tools/call':
         if (typeof params.name !== 'string') return fail(id, INVALID_PARAMS, 'tools/call needs a tool name');
         if (notification) return undefined;

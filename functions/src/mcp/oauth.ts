@@ -30,6 +30,8 @@ import {
   publicBase,
   REFRESH_REUSE_GRACE_MS,
   REFRESH_TOKEN_TTL_MS,
+  CONTROL_SCOPE,
+  READ_SCOPE,
   SCOPES,
   STORE,
   TOKEN_PREFIX,
@@ -167,6 +169,16 @@ function readAuthorizeRequest(source: Body): AuthorizeRequest {
     scope: str(source.scope, 200),
     resource: str(source.resource),
   };
+}
+
+/**
+ * Whether the consent page may offer `control` for this request: when the
+ * client asked for it, or asked for no scope in particular. A client that
+ * asked for `read` alone is never given more than it asked for.
+ */
+export function offersControl(requestedScope: string): boolean {
+  const asked = requestedScope.split(/\s+/).filter(Boolean);
+  return asked.length === 0 || asked.includes(CONTROL_SCOPE);
 }
 
 // ---------------------------------------------------------------- metadata
@@ -346,6 +358,7 @@ export class OAuthServer {
           codeChallenge: request.codeChallenge,
           codeChallengeMethod: request.codeChallengeMethod,
           scope: request.scope,
+          offerControl: offersControl(request.scope),
           resource: request.resource,
           postUrl: `${base}${OAUTH_PATH}/authorize`,
           whoUrl: `${base}${OAUTH_PATH}/who`,
@@ -416,18 +429,20 @@ export class OAuthServer {
       return;
     }
 
+    // `read` always; `control` only when it was offered and the person ticked its box.
+    const control = offersControl(request.scope) && str(body.allow_control, 10) === '1';
     const code = randomToken(TOKEN_PREFIX.code);
     const codeDoc: CodeDoc = {
       clientId: request.clientId,
       redirectUri: request.redirectUri,
       codeChallenge: request.codeChallenge,
       uid,
-      scope: SCOPES.join(' '),
+      scope: control ? `${READ_SCOPE} ${CONTROL_SCOPE}` : READ_SCOPE,
       resource: request.resource,
       expiresAtMillis: this.now() + AUTH_CODE_TTL_MS,
     };
     await this.fs.collection(STORE.codes).doc(sha256Hex(code)).set(codeDoc);
-    this.log('mcp oauth: connection approved', { role });
+    this.log('mcp oauth: connection approved', { role, control });
     redirectWithParams(res, request.redirectUri, { code, state: request.state });
   };
 

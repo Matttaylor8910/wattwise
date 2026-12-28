@@ -182,3 +182,41 @@ export const LIMITS = {
 } as const;
 
 export const POLL_STATE_VERSION = 1;
+
+/**
+ * Vehicle commands (src/commands, docs/ARCHITECTURE.md "Vehicle commands").
+ */
+export const COMMANDS = {
+  /**
+   * The private Cloud Run service that signs commands (commands-proxy/). Cloud
+   * Run's deterministic address: service name, project number, region.
+   * COMMAND_PROXY_URL in the environment overrides it.
+   */
+  proxyUrl: 'https://wattwise-commands-737754094366.us-central1.run.app',
+  /** What the owner opens on their phone to add the app's key to the car. */
+  pairingUrl: `https://tesla.com/_ak/${PARTNER_DOMAIN}`,
+  /** Per person: at most this many command requests in the window, refused ones included. */
+  rateLimit: 20,
+  rateWindowS: 10 * 60,
+  /** After a wake, how long to wait for the car to come online, and how often to look (free requests). */
+  wakeTimeoutS: 45,
+  wakePollS: 3,
+  /** Pause before the one refresh that follows a successful command, so the car reports the new state. */
+  refreshDelayS: 2,
+  /**
+   * Signed requests assumed for one command when the proxy did not say how
+   * many it made: the command plus a handshake with each of the car's two
+   * domains.
+   */
+  assumedRequests: 3,
+  /** A "paired" answer is believed this long; an "unpaired" one only briefly, so pairing shows up at once. */
+  pairedTtlS: 24 * 3600,
+  unpairedTtlS: 60,
+  /** Cabin set point Tesla accepts, in Celsius (59 to 82 F). */
+  tempMinC: 15,
+  tempMaxC: 28,
+  chargeLimitMin: 50,
+  chargeLimitMax: 100,
+  ampsMin: 5,
+  ampsMax: 48,
+} as const;

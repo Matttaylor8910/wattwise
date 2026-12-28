@@ -14,6 +14,8 @@ export interface ConsentPageParams {
   codeChallenge: string;
   codeChallengeMethod: string;
   scope: string;
+  /** Whether to show the box that also lets the app send commands. Never ticked for the person. */
+  offerControl: boolean;
   resource: string;
   /** Where the page posts the decision. */
   postUrl: string;
@@ -67,6 +69,10 @@ const STYLE = `
   .grant { padding: 12px 14px; margin: 10px 0 14px; border: 1px solid var(--line);
     border-radius: 10px; font-size: 15px; }
   .grant ul { margin: 6px 0 0; padding-left: 18px; color: var(--muted); font-size: 14px; }
+  .grant.optional label { display: flex; gap: 10px; align-items: flex-start; font-weight: 700; cursor: pointer; }
+  .grant.optional input { margin: 4px 0 0; width: 18px; height: 18px; flex: none; accent-color: var(--accent); }
+  .grant.optional p { margin: 8px 0 0; color: var(--muted); font-size: 14px; }
+  .grant.optional p strong { color: var(--text); }
   .error { margin-top: 12px; color: var(--warn); font-size: 14px; }
   .hidden { display: none !important; }
   .who { font-weight: 700; }
@@ -129,8 +135,24 @@ export function renderConsentPage(p: ConsentPageParams): string {
         <li>trips and statistics</li>
       </ul>
     </div>
-    <p class="muted">It cannot send commands to a car, wake it, or change
-      anything. You can disconnect it at any time from the app you connected.</p>
+${
+      p.offerControl
+        ? `    <div class="grant optional">
+      <label><input type="checkbox" name="allow_control" id="allow_control" value="1">
+        <span>Also allow sending commands</span></label>
+      <p>Lets ${name} act on a car when you ask it to: climate, seat and steering
+        wheel heat, charging (start, stop, limit, current, charge port), lock,
+        flash the lights, honk, vent or close the windows, and Sentry Mode. It can
+        wake a sleeping car to do so.</p>
+      <p><strong>Never:</strong> it cannot unlock the car, open the trunk, frunk
+        or tonneau cover, start the car or drive it.</p>
+    </div>
+    <p class="muted">Leave the box empty and it can only read: no commands, no
+      waking the car, no changes. You can disconnect it at any time from the app
+      you connected.</p>`
+        : `    <p class="muted">It cannot send commands to a car, wake it, or change
+      anything. You can disconnect it at any time from the app you connected.</p>`
+    }
     <input type="hidden" name="id_token" id="id_token">
     <input type="hidden" name="client_id" value="${esc(p.clientId)}">
     <input type="hidden" name="redirect_uri" value="${esc(p.redirectUri)}">

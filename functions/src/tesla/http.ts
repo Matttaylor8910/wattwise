@@ -15,6 +15,8 @@ export interface HttpResponse {
   status: number;
   body: unknown;
   retryAfterS?: number;
+  /** Response headers, lower-case names. Only the command proxy's reply is read this way. */
+  headers?: Record<string, string>;
 }
 
 export type Transport = (req: HttpRequest) => Promise<HttpResponse>;
@@ -60,6 +62,7 @@ export const fetchTransport: Transport = async (req) => {
         res.headers.get('retry-after') ?? res.headers.get('ratelimit-reset'),
         Date.now(),
       ),
+      headers: Object.fromEntries(res.headers.entries()),
     };
   } catch (err) {
     return { status: 0, body: { error: err instanceof Error ? err.name : 'network' } };

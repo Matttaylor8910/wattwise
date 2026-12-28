@@ -1,13 +1,20 @@
 /**
- * What a connected assistant can ask of Wattwise. Every tool is a read of
+ * What a connected assistant can ask of Wattwise. The data tools are reads of
  * documents the app already stores (docs/ARCHITECTURE.md, docs/STATS.md):
- * nothing here calls Tesla, wakes a car, sends a command or writes anything.
+ * they never call Tesla, wake a car, send a command or write anything.
+ *
+ * The command tools at the end are the exception. They exist only for a
+ * connection that was granted the `control` scope, they send only what
+ * src/commands/allowlist.ts allows, and all of them go through CommandService.
  *
  * Results are shaped for a model: short keys with the unit in the name (Mi,
  * Kwh, Usd, Pct, F), local times in the household timezone, absent values left
  * out rather than printed as null, and only the last 4 characters of a VIN.
  */
 import { Timestamp, type CollectionReference, type DocumentData, type Firestore, type Query } from 'firebase-admin/firestore';
+import { ALLOWED, CommandRefused, commandsIn, type CommandGroup, type CommandSpec } from '../commands/allowlist';
+import { VehicleRefused, type CommandRequest, type CommandResult, type CommandStatus } from '../commands/service';
+import { COMMANDS } from '../config';
 import { regionByCode } from '../stats/regions';
 import type { AppConfig, Place } from '../types';
 import { matchPlace } from '../util/geo';
@@ -47,6 +54,13 @@ export interface ToolContext {
   now: () => number;
   config: () => Promise<AppConfig>;
   places: () => Promise<Place[]>;
+  /** The command service. Without it the server has the data tools only. */
+  commands?: CommandApi;
+}
+
+export interface CommandApi {
+  run(req: CommandRequest): Promise<CommandResult>;
+  status(vin: string, refresh?: boolean): Promise<CommandStatus>;
 }
 
 type Doc = DocumentData;
@@ -499,7 +513,8 @@ function curve(series: Doc | undefined, keys: readonly string[]): Record<string,
 
 export const INSTRUCTIONS =
   'Wattwise is one household\'s private record of its Tesla vehicles: every drive, every charge, road trips and ' +
-  'statistics computed from them. This server is read-only: it cannot send commands, wake a car or change anything.\n' +
+  'statistics computed from them. The data tools are read-only: they read what the app has stored and never contact ' +
+  'a car.\n' +
   'Start with list_vehicles. A vehicle is "current" (linked to the Tesla account, with a live status), "sold" or ' +
   '"history-only" (imported history, no live status). Tools take a vehicle by name or by the last 4 characters of ' +
   'its VIN; two vehicles can share a name, so use the last 4 when told a name is ambiguous. Full VINs are never shown.\n' +
@@ -510,7 +525,16 @@ export const INSTRUCTIONS =
   'estimated from the electricity rate, imported, or entered by hand; costSource says which. Statistics (get_stats, ' +
   'list_trips) are recomputed nightly, so today\'s driving may not be in them yet. get_vehicle_status is the last ' +
   'reading the app took, not a fresh one; it says how old it is.\n' +
-  'Location history is personal: share coordinates only when asked.';
+  'Location history is personal: share coordinates only when asked.\n' +
+  'Commands: if, and only if, the person allowed sending commands when they connected, this server also has ' +
+  'climate_command, charging_command, vehicle_command and get_command_readiness (whoami says which kind of ' +
+  'connection this is). They act on a real car. Climate commands may be sent as soon as the person asks for them. ' +
+  'For anything else (charging, lock, lights, horn, windows, Sentry Mode), say exactly what you are about to send and ' +
+  'get a clear yes from the person first. Never send a command the person did not ask for, and never repeat one in a ' +
+  'loop. A sleeping car is not woken unless you pass wake, which costs the household about 2 cents and takes up to ' +
+  'a minute: ask before waking unless the person already said to. Each result says in plain words what happened; ' +
+  'relay it, including the pairing link if the car does not have the Wattwise key yet. This server can never unlock ' +
+  'a car, open its trunk, frunk or tonneau cover, start it or drive it, so do not offer to.';
 
 export function buildTools(ctx: ToolContext): ToolDef[] {
   const { fs } = ctx;
@@ -1121,12 +1145,175 @@ export function buildTools(ctx: ToolContext): ToolDef[] {
         role: who.role === 'owner' ? 'household owner' : 'household member',
         signedInWithPhoneEnding: phone ? phone.slice(-4) : undefined,
         connectedApp: who.clientName,
-        access: 'read-only: vehicles, drives, charging, trips, statistics and location history. No commands, no changes.',
+        access: who.scopes.includes('control')
+          ? 'read, plus sending commands: climate, charging, lock, lights, horn, windows and Sentry Mode. Never unlock, trunk, frunk, tonneau, starting or driving.'
+          : 'read-only: vehicles, drives, charging, trips, statistics and location history. No commands, no changes.',
         timezone: zone,
         vehicles: vehicles.map(vehicleLabel),
       });
     },
   };
 
-  return [listVehicles, vehicleStatusTool, listDrives, getDrive, listCharges, getCharge, listTrips, getTrip, getStats, monthlySummary, whoami];
+  const data = [listVehicles, vehicleStatusTool, listDrives, getDrive, listCharges, getCharge, listTrips, getTrip, getStats, monthlySummary, whoami];
+  return ctx.commands ? [...data, ...commandTools(ctx.commands, vehicleFor, tz)] : data;
+}
+
+// ----------------------------------------------------------------- commands
+
+const WAKE_ARG = {
+  type: 'boolean',
+  description:
+    'Wake the car first if it is asleep. Default false: a sleeping car is left asleep and nothing is sent. A wake costs the ' +
+    'household about 2 cents and can take up to a minute. Set it only when the person asked to wake the car or agreed to.',
+};
+
+const NEVER_NOTE = 'This server cannot unlock the car, open the trunk, frunk or tonneau cover, start the car or drive it.';
+
+const GROUPS: Record<CommandGroup, { tool: string; title: string; about: string; confirm: string; destructive: boolean; idempotent: boolean }> = {
+  climate: {
+    tool: 'climate_command',
+    title: 'Climate command',
+    about: 'Sends one climate command to a current vehicle: turn climate on or off, set the cabin temperature, max defrost, a seat heater or the steering wheel heater.',
+    confirm: 'A climate command may be sent as soon as the person asks for it; no extra confirmation is needed.',
+    destructive: false,
+    idempotent: true,
+  },
+  charging: {
+    tool: 'charging_command',
+    title: 'Charging command',
+    about: 'Sends one charging command to a current vehicle: start or stop charging, set the charge limit or the charging current, open or close the charge port.',
+    confirm: 'Before calling, tell the person exactly what you will send and get a clear yes.',
+    destructive: false,
+    idempotent: true,
+  },
+  vehicle: {
+    tool: 'vehicle_command',
+    title: 'Vehicle command',
+    about: 'Sends one command to a current vehicle: lock the doors, flash the lights, honk the horn, vent or close the windows, or turn Sentry Mode on or off.',
+    confirm:
+      'Before calling, tell the person exactly what you will send and get a clear yes. These act on the car where it stands: ' +
+      'the horn is loud, and vented windows let weather in.',
+    destructive: true,
+    idempotent: false,
+  },
+};
+
+function commandTools(commands: CommandApi, vehicleFor: (args: Args) => Promise<Vehicle>, tz: () => Promise<string>): ToolDef[] {
+  /** The service's plain-word refusals are for the model to read. */
+  const refusals = async <T>(work: () => Promise<T>): Promise<T> => {
+    try {
+      return await work();
+    } catch (e) {
+      if (e instanceof CommandRefused || e instanceof VehicleRefused) throw new ToolError(e.message);
+      throw e;
+    }
+  };
+
+  const groupTool = (group: CommandGroup): ToolDef => {
+    const g = GROUPS[group];
+    const names = commandsIn(group);
+    const specs = names.map((name) => [name, ALLOWED[name] as CommandSpec] as const);
+    // Every parameter any command of the group takes, each saying which command it belongs to.
+    const users = new Map<string, { schema: object; names: string[] }>();
+    for (const [name, spec] of specs) {
+      for (const [key, schema] of Object.entries(spec.params)) {
+        const held = users.get(key) ?? { schema, names: [] };
+        held.names.push(name);
+        users.set(key, held);
+      }
+    }
+    const paramProps: Record<string, unknown> = {};
+    for (const [key, { schema, names: used }] of users) {
+      paramProps[key] = { ...schema, description: `For ${used.join(', ')}: ${(schema as { description: string }).description}` };
+    }
+    return {
+      name: g.tool,
+      title: g.title,
+      scope: 'control',
+      annotations: { readOnlyHint: false, destructiveHint: g.destructive, idempotentHint: g.idempotent, openWorldHint: true },
+      description:
+        `${g.about} This acts on a real car. ${g.confirm} Send only what the person asked for, once. ` +
+        `Commands: ${specs.map(([name, spec]) => `${name} (${spec.label.toLowerCase()})`).join('; ')}. ` +
+        'The result says in plain words what happened: sent; the car is asleep and was not woken; the car does not have the ' +
+        'Wattwise key yet (with the link to pair it); the monthly Tesla allowance is used up; too many commands; or what the ' +
+        `car or Tesla answered. Tell the person which. ${NEVER_NOTE}`,
+      inputSchema: {
+        type: 'object',
+        properties: {
+          vehicle: VEHICLE_ARG,
+          command: { type: 'string', enum: names, description: 'The command to send.' },
+          ...paramProps,
+          wake: WAKE_ARG,
+        },
+        required: ['command'],
+        additionalProperties: false,
+      },
+      async run(args, who) {
+        const v = await vehicleFor(args);
+        const params: Record<string, unknown> = {};
+        for (const key of Object.keys(paramProps)) {
+          if (args[key] !== undefined && args[key] !== null) params[key] = args[key];
+        }
+        const command = optString(args, 'command');
+        // A command of another group (or none at all) never reaches the service through this tool.
+        if (!command || !(names as string[]).includes(command)) {
+          throw new ToolError(`command must be one of: ${names.join(', ')}. ${NEVER_NOTE}`);
+        }
+        const out = await refusals(() =>
+          commands.run({ uid: who.uid, role: who.role, via: 'mcp', client: who.clientName, vin: v.vin, command, params, wake: args.wake === true }),
+        );
+        return clean({
+          vehicle: vehicleRef(v),
+          command: out.command,
+          ok: out.ok,
+          outcome: out.outcome,
+          message: out.message,
+          carState: out.state,
+          wokeTheCar: out.woke || undefined,
+          statusRefreshed: out.refreshed || undefined,
+          pairingUrl: out.pairingUrl,
+          retryAfterSeconds: out.retryAfterS,
+        });
+      },
+    };
+  };
+
+  const readiness: ToolDef = {
+    name: 'get_command_readiness',
+    title: 'Command readiness',
+    scope: 'control',
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    description:
+      'Whether commands can be sent to a current vehicle right now: is the Tesla account linked with permission to send commands, ' +
+      'and does the car hold the Wattwise key. If the key is missing, the result has the link the owner opens on their phone to ' +
+      'add it. Asks Tesla, not the car, so it never wakes the car and sends nothing to it. Also lists the commands this server can send.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        vehicle: VEHICLE_ARG,
+        refresh: { type: 'boolean', description: 'Ask Tesla again instead of using the answer from the last few minutes. Use after the person says they paired the key.' },
+      },
+      additionalProperties: false,
+    },
+    async run(args) {
+      const v = await vehicleFor(args);
+      const st = await refusals(() => commands.status(v.vin, optBool(args, 'refresh')));
+      return clean({
+        vehicle: vehicleRef(v),
+        ready: st.ready,
+        reason: st.reason,
+        teslaAccountLinked: st.linked,
+        commandPermissionGranted: st.scopesOk,
+        keyOnCar: st.keyPaired ?? undefined,
+        pairingUrl: st.keyPaired === false ? st.pairingUrl : undefined,
+        carState: st.state,
+        checked: localTime(st.checkedAt ?? undefined, await tz()),
+        commands: { climate_command: commandsIn('climate'), charging_command: commandsIn('charging'), vehicle_command: commandsIn('vehicle') },
+        limits: `At most ${COMMANDS.rateLimit} commands per person in ${COMMANDS.rateWindowS / 60} minutes. A wake costs about 2 cents; a command about a fifth of a cent.`,
+        never: NEVER_NOTE,
+      });
+    },
+  };
+
+  return [readiness, groupTool('climate'), groupTool('charging'), groupTool('vehicle')];
 }

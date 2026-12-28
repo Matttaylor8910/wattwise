@@ -36,6 +36,14 @@ export type DataResult =
   | { kind: 'unsupported'; status: number }
   | { kind: 'error'; status: number; message: string };
 
+/** What Tesla says about sending commands to a set of vehicles (POST /api/1/vehicles/fleet_status). */
+export interface FleetStatus {
+  /** VINs that hold this application's virtual key. */
+  paired: string[];
+  unpaired: string[];
+  info: Record<string, { protocolRequired?: boolean; firmware?: string; totalKeys?: number }>;
+}
+
 export class TeslaApiError extends Error {
   constructor(
     message: string,
@@ -69,6 +77,7 @@ export class TeslaClient implements TeslaApi, BillingApi {
     method: 'GET' | 'POST',
     path: string,
     timeoutMs = 15_000,
+    json?: unknown,
   ): Promise<HttpResponse> {
     let token = await this.tokens.getAccessToken();
     for (let attempt = 0; ; attempt++) {
@@ -77,6 +86,7 @@ export class TeslaClient implements TeslaApi, BillingApi {
         url: `${this.base}${path}`,
         headers: { Authorization: `Bearer ${token}` },
         timeoutMs,
+        ...(json !== undefined ? { json } : {}),
       });
       // A timeout (status 0) may still have reached Tesla; count it to stay on the safe side.
       this.meter(kind, res.status < 500);
@@ -156,6 +166,34 @@ export class TeslaClient implements TeslaApi, BillingApi {
       throw new TeslaApiError(`charging history failed (${res.status}) ${errorText(res.body)}`.trim(), res.status, res.retryAfterS);
     }
     return parseChargingHistory(res.body);
+  }
+
+  /**
+   * Whether the application's virtual key is on each vehicle, and whether the
+   * vehicle insists on signed commands. Metered with the free requests: the
+   * API reference attaches no pricing category to it (not verified against an
+   * invoice). Reaches Tesla's servers only, never the car, so it cannot wake it.
+   */
+  async fleetStatus(vins: string[]): Promise<FleetStatus> {
+    const res = await this.call('list', 'POST', '/api/1/vehicles/fleet_status', 15_000, { vins });
+    if (res.status !== 200) {
+      throw new TeslaApiError(`fleet status failed (${res.status}) ${errorText(res.body)}`.trim(), res.status, res.retryAfterS);
+    }
+    const r = ((res.body as { response?: unknown } | undefined)?.response ?? {}) as Record<string, unknown>;
+    const list = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+    const info: FleetStatus['info'] = {};
+    if (r.vehicle_info && typeof r.vehicle_info === 'object') {
+      for (const [vin, raw] of Object.entries(r.vehicle_info as Record<string, unknown>)) {
+        if (!raw || typeof raw !== 'object') continue;
+        const i = raw as Record<string, unknown>;
+        info[vin] = {
+          protocolRequired: typeof i.vehicle_command_protocol_required === 'boolean' ? i.vehicle_command_protocol_required : undefined,
+          firmware: typeof i.firmware_version === 'string' ? i.firmware_version : undefined,
+          totalKeys: typeof i.total_number_of_keys === 'number' ? i.total_number_of_keys : undefined,
+        };
+      }
+    }
+    return { paired: list(r.key_paired_vins), unpaired: list(r.unpaired_vins), info };
   }
 
   async wake(vin: string): Promise<Connectivity> {

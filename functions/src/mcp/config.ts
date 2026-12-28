@@ -9,8 +9,15 @@ import type { HttpReq } from './types';
 export const MCP_PATH = '/api/mcp';
 export const OAUTH_PATH = `${MCP_PATH}/oauth`;
 
-/** Everything this server does is a read. There is no write scope to grant. */
-export const SCOPES: readonly string[] = ['read'];
+/**
+ * `read` is every connection: stored data only. `control` is granted only when
+ * the person ticks its box on the consent page, and lets the connection send
+ * the allowed vehicle commands (src/commands/allowlist.ts). A connection made
+ * before `control` existed holds `read` alone and keeps exactly that.
+ */
+export const READ_SCOPE = 'read';
+export const CONTROL_SCOPE = 'control';
+export const SCOPES: readonly string[] = [READ_SCOPE, CONTROL_SCOPE];
 
 export const ACCESS_TOKEN_TTL_MS = 60 * 60 * 1000;
 export const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;

@@ -7,45 +7,27 @@ import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { logger, setGlobalOptions } from 'firebase-functions/v2';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
-import { defineSecret } from 'firebase-functions/params';
-import { assertMember, claimAccess as claim, membersCache } from './access';
+import { assertMember, claimAccess as claim, membersCache, parseAccess, roleOf } from './access';
+import { CommandRefused } from './commands/allowlist';
+import { VehicleRefused } from './commands/service';
 import { ALLOWED_REDIRECT_URIS, PARTNER_DOMAIN, REGION } from './config';
 import { appConfigCache, db } from './firebase';
 import { runHourly } from './jobs';
 import { sendToUser, webPushSender } from './notify/send';
-import { invalidateRoster, refreshVehicle as refresh, runTick, syncRoster, type Runtime } from './poller/run';
+import { invalidateRoster, refreshVehicle as refresh, runTick, syncRoster } from './poller/run';
+import { COMMAND_SECRETS, TESLA_CLIENT_ID, TESLA_CLIENT_SECRET, VAPID_PRIVATE_KEY, commandService, invalidateTeslaTokens, meter, runtime, teslaTokens } from './runtime';
 import { computeVehicleStats } from './stats/run';
 import { TeslaClient, type TokenProvider } from './tesla/client';
 import { modelFrom, yearFromVin } from './tesla/normalize';
 import { TeslaAuthError, buildAuthorizeUrl, exchangeCode, newState } from './tesla/oauth';
 import { ensurePartnerRegistered } from './tesla/partner';
-import { AUTH_DOC, FirestoreTokens, NotLinkedError } from './tesla/tokens';
-import { UsageMeter } from './usage';
+import { AUTH_DOC, NotLinkedError } from './tesla/tokens';
 import { vinTail } from './util/units';
-
-const TESLA_CLIENT_ID = defineSecret('TESLA_CLIENT_ID');
-const TESLA_CLIENT_SECRET = defineSecret('TESLA_CLIENT_SECRET');
-const VAPID_PRIVATE_KEY = defineSecret('VAPID_PRIVATE_KEY');
 
 setGlobalOptions({ region: REGION, maxInstances: 5, memory: '256MiB', timeoutSeconds: 60 });
 
 const PARTNER_DOC = 'private/partner';
 const OAUTH_STATE_TTL_MS = 10 * 60_000;
-
-// One of each per instance, so warm invocations reuse the token and the meter.
-const meter = new UsageMeter();
-let tokens: FirestoreTokens | undefined;
-
-function runtime(): Runtime {
-  tokens ??= new FirestoreTokens(db(), () => TESLA_CLIENT_ID.value().trim());
-  return {
-    fs: db(),
-    tesla: new TeslaClient(tokens, meter.record),
-    meter,
-    sender: webPushSender(VAPID_PRIVATE_KEY.value().trim()),
-    now: Date.now,
-  };
-}
 
 function requireString(v: unknown, name: string, max = 4096): string {
   if (typeof v !== 'string' || v.length === 0 || v.length > max) {
@@ -157,7 +139,7 @@ export const teslaExchange = onCall(
       linkedAt: FieldValue.serverTimestamp(),
       invalid: false,
     });
-    tokens?.invalidate();
+    invalidateTeslaTokens();
 
     const fixed: TokenProvider = { getAccessToken: async () => set.accessToken };
     let list;
@@ -262,7 +244,7 @@ export const teslaUnlink = onCall(async (req) => {
   }
   batch.set(fs.doc('private/poller'), { vins: [], updatedAt: FieldValue.serverTimestamp() }, { merge: true });
   await batch.commit();
-  tokens?.invalidate();
+  invalidateTeslaTokens();
   invalidateRoster();
   return { ok: true as const };
 });
@@ -289,6 +271,44 @@ export const refreshVehicle = onCall(
     }
   },
 );
+
+// ----------------------------------------------------------------- commands
+
+/** Turns the service's plain-word refusals into callable errors. */
+function commandError(err: unknown): never {
+  if (err instanceof CommandRefused) throw new HttpsError(err.reason === 'not_allowed' ? 'permission-denied' : 'invalid-argument', err.message);
+  if (err instanceof VehicleRefused) throw new HttpsError(err.reason === 'not_found' ? 'not-found' : 'failed-precondition', err.message);
+  logger.error('command failed', { error: err instanceof Error ? err.name : 'error' });
+  throw new HttpsError('unavailable', 'Something went wrong sending the command. Try again shortly.');
+}
+
+/**
+ * Sends one allowed command (src/commands/allowlist.ts) to a linked, unsold
+ * vehicle. Never wakes the car unless `wake` is true. Docs: "Vehicle commands".
+ */
+export const vehicleCommand = onCall({ secrets: COMMAND_SECRETS, timeoutSeconds: 120 }, async (req) => {
+  const uid = await assertMember(req);
+  const data = (req.data ?? {}) as { vin?: unknown; command?: unknown; params?: unknown; wake?: unknown };
+  const vin = requireString(data.vin, 'vin', 32);
+  const role = roleOf(parseAccess((await db().doc('config/access').get()).data()), uid) ?? 'member';
+  try {
+    return await commandService().run({ uid, role, via: 'app', vin, command: data.command, params: data.params, wake: data.wake === true });
+  } catch (err) {
+    return commandError(err);
+  }
+});
+
+/** Whether commands can be sent to a vehicle: Tesla link, scopes and the virtual key. Cached on the vehicle document. */
+export const commandStatus = onCall({ secrets: COMMAND_SECRETS }, async (req) => {
+  await assertMember(req);
+  const data = (req.data ?? {}) as { vin?: unknown; refresh?: unknown };
+  const vin = requireString(data.vin, 'vin', 32);
+  try {
+    return await commandService().status(vin, data.refresh === true);
+  } catch (err) {
+    return commandError(err);
+  }
+});
 
 // ------------------------------------------------------------ notifications
 
@@ -332,8 +352,7 @@ export const pollVehicles = onSchedule(
 export const hourly = onSchedule(
   { schedule: '0 * * * *', timeZone: 'Etc/UTC', secrets: [VAPID_PRIVATE_KEY, TESLA_CLIENT_ID], maxInstances: 1, timeoutSeconds: 300, memory: '512MiB', retryCount: 0 },
   async () => {
-    tokens ??= new FirestoreTokens(db(), () => TESLA_CLIENT_ID.value().trim());
-    const billing = new TeslaClient(tokens, meter.record);
+    const billing = new TeslaClient(teslaTokens(), meter.record);
     await runHourly(db(), webPushSender(VAPID_PRIVATE_KEY.value().trim()), Date.now(), billing);
     // The billing requests are free ones: put them in the usage document now, this instance may not live long.
     const tz = (await appConfigCache.get()).timezone;
@@ -343,5 +362,5 @@ export const hourly = onSchedule(
 
 // ---------------------------------------------------------------------- MCP
 
-/** The read-only MCP server and its OAuth routes (src/mcp, docs/ARCHITECTURE.md "MCP server"). */
+/** The MCP server and its OAuth routes (src/mcp, docs/ARCHITECTURE.md "MCP server"). */
 export { mcp } from './mcp/index';

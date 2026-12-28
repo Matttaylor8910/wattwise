@@ -5,7 +5,7 @@
  */
 import { Timestamp, type Firestore } from 'firebase-admin/firestore';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ALLOWED_REDIRECT_URIS, PARTNER_DOMAIN, TESLA_TOKEN_URL } from '../src/config';
+import { ALLOWED_REDIRECT_URIS, COMMANDS, PARTNER_DOMAIN, TESLA_TOKEN_URL } from '../src/config';
 import { appConfigCache, db } from '../src/firebase';
 import { membersCache } from '../src/access';
 import * as functions from '../src/index';
@@ -36,6 +36,7 @@ describe.skipIf(!enabled)('callables', () => {
   let partnerKnown = false;
   let teslaVehicles: Record<string, unknown>[] = [];
   let tokenStatus = 200;
+  let keyPaired = true;
 
   const as = (uid: string | null, data: unknown = {}) => ({
     data,
@@ -60,6 +61,7 @@ describe.skipIf(!enabled)('callables', () => {
     calls = [];
     partnerKnown = false;
     tokenStatus = 200;
+    keyPaired = true;
     teslaVehicles = [
       { id: 11, id_s: '11', vin: FAKE_VIN, display_name: 'Testcar', state: 'asleep' },
     ];
@@ -81,6 +83,14 @@ describe.skipIf(!enabled)('callables', () => {
         return json(200, { response: { domain: PARTNER_DOMAIN } });
       }
       if (url.endsWith('/api/1/vehicles')) return json(200, { response: teslaVehicles, count: teslaVehicles.length });
+      if (url.endsWith('/api/1/vehicles/fleet_status')) {
+        return json(200, { response: { key_paired_vins: keyPaired ? [FAKE_VIN] : [], unpaired_vins: keyPaired ? [] : [FAKE_VIN], vehicle_info: { [FAKE_VIN]: { vehicle_command_protocol_required: true } } } });
+      }
+      if (url.endsWith(`/api/1/vehicles/${FAKE_VIN}`)) return json(200, { response: teslaVehicles[0] });
+      if (url.startsWith('http://metadata.google.internal/')) return new Response('google-id-token');
+      if (url.startsWith(COMMANDS.proxyUrl)) {
+        return new Response(JSON.stringify({ response: { result: true, reason: '' } }), { status: 200, headers: { 'Content-Type': 'application/json', 'X-Tesla-Requests': '2' } });
+      }
       return json(404, {});
     });
   });
@@ -99,7 +109,7 @@ describe.skipIf(!enabled)('callables', () => {
     expect((await fs.doc('users/owner').get()).data()!.phone).toBe('+10000000001');
     expect(await fx.claimAccess!.run(as('stranger'))).toEqual({ allowed: false });
 
-    for (const name of ['teslaAuthUrl', 'teslaExchange', 'teslaStatus', 'teslaUnlink', 'refreshVehicle', 'sendTestPush']) {
+    for (const name of ['teslaAuthUrl', 'teslaExchange', 'teslaStatus', 'teslaUnlink', 'refreshVehicle', 'sendTestPush', 'vehicleCommand', 'commandStatus']) {
       await expect(fx[name]!.run(as('stranger', { redirectUri: ALLOWED_REDIRECT_URIS[0], code: 'c', state: 's', vin: FAKE_VIN })), name).rejects.toMatchObject({ code: 'permission-denied' });
       await expect(fx[name]!.run(as(null)), name).rejects.toMatchObject({ code: 'unauthenticated' });
     }
@@ -265,5 +275,64 @@ describe.skipIf(!enabled)('callables', () => {
     expect(await fx.sendTestPush!.run(as('owner'))).toEqual({ sent: 0 });
     const history = await fs.collection('users/owner/notifications').get();
     expect(history.docs[0]!.data()).toMatchObject({ type: 'test', url: '/settings' });
+  });
+
+  describe('vehicleCommand and commandStatus', () => {
+    const toProxy = (): Call[] => calls.filter((c) => c.url.startsWith(COMMANDS.proxyUrl));
+    const wakes = (): Call[] => calls.filter((c) => c.url.endsWith('/wake_up'));
+
+    it('refuses what is not allowed with a clear error and sends nothing', async () => {
+      await owner();
+      await link();
+      calls = [];
+      await expect(fx.vehicleCommand!.run(as('owner', { vin: FAKE_VIN, command: 'door_unlock' }))).rejects.toMatchObject({ code: 'permission-denied', message: expect.stringContaining('never unlocks') });
+      await expect(fx.vehicleCommand!.run(as('owner', { vin: FAKE_VIN, command: 'remote_start_drive' }))).rejects.toMatchObject({ code: 'permission-denied' });
+      await expect(fx.vehicleCommand!.run(as('owner', { vin: FAKE_VIN, command: 'set_charge_limit', params: { percent: 10 } }))).rejects.toMatchObject({ code: 'invalid-argument' });
+      await expect(fx.vehicleCommand!.run(as('owner', { vin: 'TESTVIN0000000009', command: 'climate_on' }))).rejects.toMatchObject({ code: 'not-found' });
+      await expect(fx.vehicleCommand!.run(as('owner', { command: 'climate_on' }))).rejects.toMatchObject({ code: 'invalid-argument' });
+      await fs.doc(`vehicles/${SOLD_VIN}`).set({ vin: SOLD_VIN, name: 'Old car', linked: false, sold: true });
+      await expect(fx.vehicleCommand!.run(as('owner', { vin: SOLD_VIN, command: 'climate_on' }))).rejects.toMatchObject({ code: 'failed-precondition' });
+      expect(calls).toHaveLength(0);
+      const audit = await fs.collection(`vehicles/${FAKE_VIN}/commands`).get();
+      expect(audit.docs.map((d) => d.data().outcome)).toEqual(['refused', 'refused', 'refused']);
+    });
+
+    it('does not wake a sleeping car unless asked, and reports readiness', async () => {
+      await owner();
+      await link();
+      calls = [];
+      const out = (await fx.vehicleCommand!.run(as('owner', { vin: FAKE_VIN, command: 'climate_on' }))) as Record<string, unknown>;
+      expect(out).toMatchObject({ ok: false, outcome: 'asleep', woke: false, command: 'climate_on' });
+      expect(wakes()).toHaveLength(0);
+      expect(toProxy()).toHaveLength(0);
+      const audit = await fs.collection(`vehicles/${FAKE_VIN}/commands`).get();
+      expect(audit.docs.map((d) => d.data())).toMatchObject([{ uid: 'owner', role: 'owner', via: 'app', command: 'climate_on', outcome: 'asleep', params: {} }]);
+
+      keyPaired = false;
+      // The link in this test was made without the command scopes.
+      const st = (await fx.commandStatus!.run(as('owner', { vin: FAKE_VIN }))) as Record<string, unknown>;
+      expect(st).toMatchObject({ ready: false, linked: true, scopesOk: false, keyPaired: true, pairingUrl: COMMANDS.pairingUrl });
+      const fresh = (await fx.commandStatus!.run(as('owner', { vin: FAKE_VIN, refresh: true }))) as Record<string, unknown>;
+      expect(fresh).toMatchObject({ ready: false, keyPaired: true }); // asked seconds ago: not asked again
+      expect((await fs.doc(`vehicles/${FAKE_VIN}`).get()).data()!.commandAccess).toMatchObject({ keyPaired: true, protocolRequired: true });
+    });
+
+    it('sends to an online car through the proxy with both credentials and meters it', async () => {
+      await owner();
+      await link();
+      teslaVehicles = [{ id: 11, id_s: '11', vin: FAKE_VIN, display_name: 'Testcar', state: 'online' }];
+      calls = [];
+      const out = (await fx.vehicleCommand!.run(as('owner', { vin: FAKE_VIN, command: 'set_temperature', params: { driver: 70 } }))) as Record<string, unknown>;
+      expect(out).toMatchObject({ ok: true, outcome: 'sent', woke: false, state: 'online' });
+      const sent = toProxy();
+      expect(sent).toHaveLength(1);
+      expect(sent[0]!.url).toBe(`${COMMANDS.proxyUrl}/api/1/vehicles/${FAKE_VIN}/command/set_temps`);
+      expect(sent[0]!.auth).toBe('Bearer user-access');
+      expect(JSON.parse(sent[0]!.body)).toEqual({ driver_temp: 21, passenger_temp: 21 });
+      expect(wakes()).toHaveLength(0);
+      const month = (await fs.collection('usage').get()).docs[0]!.data();
+      expect(month.teslaCommands).toBe(2);
+      expect(month.teslaWakes ?? 0).toBe(0);
+    });
   });
 });

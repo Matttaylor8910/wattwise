@@ -123,7 +123,7 @@ describe('mcp oauth', () => {
         revocation_endpoint: `${SITE_ORIGIN}${OAUTH_PATH}/revoke`,
         code_challenge_methods_supported: ['S256'],
         token_endpoint_auth_methods_supported: ['none'],
-        scopes_supported: ['read'],
+        scopes_supported: ['read', 'control'],
       });
     });
 
@@ -493,6 +493,91 @@ describe('mcp oauth', () => {
       expect((await call('GET', '/api/other')).statusCode).toBe(404);
       // A trailing slash is the same route.
       expect((await call('GET', `${MCP_PATH}/`)).statusCode).toBe(405);
+    });
+  });
+
+  describe('the control scope', () => {
+    const page = async (clientId: string, scope?: string): Promise<string> => {
+      const res = await call('GET', `${OAUTH_PATH}/authorize`, {
+        query: { response_type: 'code', client_id: clientId, redirect_uri: REDIRECT, state: 's', code_challenge: pkce().challenge, code_challenge_method: 'S256', ...(scope === undefined ? {} : { scope }) },
+      });
+      expect(res.statusCode).toBe(200);
+      return String(res.body);
+    };
+    /** Approves with the given form fields and returns the tokens. */
+    const connectWith = async (extra: Record<string, unknown>): Promise<{ scope: string; access: string; refresh: string }> => {
+      const clientId = await register();
+      const { verifier, challenge } = pkce();
+      const res = await call('POST', `${OAUTH_PATH}/authorize`, { body: authorizeBody(clientId, challenge, extra) });
+      expect(res.statusCode).toBe(302);
+      const tokens = await exchange({ clientId, code: res.redirected.get('code')!, verifier });
+      expect(tokens.statusCode).toBe(200);
+      return { scope: tokens.json_.scope, access: tokens.json_.access_token, refresh: tokens.json_.refresh_token };
+    };
+
+    it('offers control as a separate box that is not ticked, and says what it can never do', async () => {
+      const clientId = await register();
+      for (const scope of [undefined, 'read control', 'control']) {
+        const html = await page(clientId, scope);
+        const box = /<input[^>]*name="allow_control"[^>]*>/.exec(html)?.[0] ?? '';
+        expect(box).toContain('type="checkbox"');
+        expect(box).toContain('value="1"');
+        expect(box).not.toMatch(/checked/i);
+        expect(html).not.toMatch(/checked/i);
+        expect(html).toContain('Also allow sending commands');
+        expect(html).toContain('Read-only access');
+        for (const words of ['climate', 'charging', 'Sentry Mode', 'wake a sleeping car', 'cannot unlock the car', 'start the car or drive it', 'Leave the box empty and it can only read']) {
+          expect(html.replace(/\s+/g, ' ')).toContain(words);
+        }
+      }
+    });
+
+    it('does not offer control to a client that asked for read alone', async () => {
+      const clientId = await register();
+      const html = await page(clientId, 'read');
+      expect(html).not.toContain('allow_control');
+      expect(html).toContain('It cannot send commands to a car');
+    });
+
+    it('grants read alone unless the box was ticked', async () => {
+      for (const extra of [{}, { allow_control: '' }, { allow_control: '0' }, { allow_control: 'on' }, { allow_control: true }, { scope: 'read control' }, { scope: 'control' }]) {
+        const c = await connectWith(extra);
+        expect(c.scope, JSON.stringify(extra)).toBe('read');
+        expect((await app.oauth.verifyAccessToken(c.access))!.scopes).toEqual(['read']);
+      }
+    });
+
+    it('grants control when the box was ticked, and keeps it across a refresh', async () => {
+      const c = await connectWith({ allow_control: '1' });
+      expect(c.scope).toBe('read control');
+      expect((await app.oauth.verifyAccessToken(c.access))!.scopes).toEqual(['read', 'control']);
+      const next = await refresh(c.refresh);
+      expect(next.json_.scope).toBe('read control');
+      expect((await app.oauth.verifyAccessToken(next.json_.access_token))!.scopes).toEqual(['read', 'control']);
+    });
+
+    it('never grants more than the client asked for', async () => {
+      const c = await connectWith({ allow_control: '1', scope: 'read' });
+      expect(c.scope).toBe('read');
+      expect((await app.oauth.verifyAccessToken(c.access))!.scopes).toEqual(['read']);
+    });
+
+    it('leaves a connection made before control existed with read alone, however often it refreshes', async () => {
+      // What such a connection looks like in storage: scope "read".
+      const old = await connect();
+      expect(store.docs.get(`${STORE.tokens}/${sha256Hex(old.refresh)}`)).toMatchObject({ scope: 'read' });
+      let token = old.refresh;
+      for (let i = 0; i < 3; i++) {
+        const res = await refresh(token, old.clientId);
+        expect(res.statusCode).toBe(200);
+        expect(res.json_.scope).toBe('read');
+        expect((await app.oauth.verifyAccessToken(res.json_.access_token))!.scopes).toEqual(['read']);
+        token = res.json_.refresh_token;
+        // A refresh request cannot ask for more either.
+        const greedy = await call('POST', `${OAUTH_PATH}/token`, { body: { grant_type: 'refresh_token', refresh_token: token, scope: 'read control', allow_control: '1' } });
+        expect(greedy.json_.scope).toBe('read');
+        token = greedy.json_.refresh_token;
+      }
     });
   });
 
