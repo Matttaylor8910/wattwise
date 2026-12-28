@@ -1,4 +1,4 @@
-import { getApps, initializeApp } from 'firebase-admin/app';
+import { getApp, initializeApp, type App } from 'firebase-admin/app';
 import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 import { DEFAULT_TIMEZONE } from './config';
 import type { AppConfig, Place } from './types';
@@ -6,10 +6,21 @@ import { isValidTimeZone } from './util/time';
 
 let cached: Firestore | undefined;
 
+/**
+ * The default Admin app. firebase-functions registers its own *named* app, so counting
+ * apps says nothing about whether the default one exists: ask for it and create it if missing.
+ */
+function defaultApp(): App {
+  try {
+    return getApp();
+  } catch {
+    return initializeApp();
+  }
+}
+
 export function db(): Firestore {
   if (!cached) {
-    if (getApps().length === 0) initializeApp();
-    cached = getFirestore();
+    cached = getFirestore(defaultApp());
     cached.settings({ ignoreUndefinedProperties: true });
   }
   return cached;

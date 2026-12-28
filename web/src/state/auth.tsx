@@ -97,7 +97,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
         } catch (e2) {
           if (!live) return;
-          setStatus((e2 as { code?: string })?.code === 'permission-denied' ? 'denied' : 'unverified');
+          // A refused read here does not prove this person was turned away: before anyone owns
+          // the household, the rules refuse everyone. Only the server's own "no" means denied.
+          console.warn('access fallback failed', e2);
+          setStatus('unverified');
         }
       }
     })();
