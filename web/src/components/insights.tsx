@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import '../insights.css';
 import { EXPLAIN, type ExplainId } from '../lib/explain';
 import { int, type Fmt } from '../lib/format';
 import { useDoc, type DocState } from '../lib/hooks';
 import { HISTORY_ONLY } from '../lib/layout';
+import { Count } from '../lib/motion';
 import { yearsOf, type StatsDoc } from '../lib/statsTypes';
 import { dateShort, dayKey, toDate } from '../lib/time';
 import type { Vehicle } from '../lib/types';
@@ -414,12 +415,19 @@ export function Panel({ k, note, how, children, gap = 12, tone, wide }: { k: str
  * A page's headline figure, with an optional second figure on the right. It sits near the top of the
  * page, so it carries `clear-rail` to keep the right-hand figure out from under the Duo status rail.
  */
+/** A whole number written with thousands separators counts up once; anything else is shown as it is. */
+function Figure({ value, id }: { value: ReactNode; id: string }) {
+  if (typeof value === 'string' && /^\d{1,3}(,\d{3})*$|^\d+$/.test(value)) return <Count value={Number(value.replace(/,/g, ''))} id={id} />;
+  return <>{value}</>;
+}
+
 export function Headline({ value, unit, label, right, color }: { value: ReactNode; unit?: string; label: ReactNode; right?: { value: ReactNode; label: string; color?: string }; color?: string }) {
+  const { pathname } = useLocation();
   return (
     <div className="between clear-rail" style={{ alignItems: 'flex-end' }}>
       <div style={{ minWidth: 0 }}>
         <div className="big" style={{ color }}>
-          {value}
+          <Figure value={value} id={`${pathname}|${unit ?? ''}`} />
           {unit && <small> {unit}</small>}
         </div>
         <div className="sub" style={{ paddingTop: 6 }}>

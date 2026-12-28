@@ -1,7 +1,10 @@
 import { ColumnKey, Columns, SrTable, type Col } from '../../components/insightCharts';
+import SetupPanel from '../../components/SetupPanel';
 import { Headline, InsightPage, KV, Panel, kFact, periodPhrase, type Ctx } from '../../components/insights';
 import { Empty } from '../../components/ui';
 import { int } from '../../lib/format';
+import { useFitments } from '../../lib/look';
+import { setupChanges } from '../../lib/setup';
 import { arr, isThin, num, type Bucket } from '../../lib/statsTypes';
 import { duration, monthLabel, monthShort } from '../../lib/time';
 import { useData } from '../../state/data';
@@ -27,6 +30,7 @@ function monthSpan(first: string, last: string): string[] {
 function Body({ c }: { c: Ctx }) {
   const { stats, fmt, year } = c;
   const { settings } = useData();
+  const { fitments } = useFitments(c.vin);
   const t = stats.totals ?? {};
   const f = settings.units.temperature === 'F';
   const tU = `°${settings.units.temperature}`;
@@ -96,6 +100,9 @@ function Body({ c }: { c: Ctx }) {
   const byKey = new Map(months.map((m) => [m.month!, m]));
   const span = months.length ? monthSpan(months[0].month!, months[months.length - 1].month!) : [];
   const many = span.length > 14;
+  // The months the rack, tent or wheels changed, so a step in the chart has its reason next to it.
+  const changed = new Map<string, string[]>();
+  for (const ch of setupChanges(fitments)) changed.set(ch.day.slice(0, 7), [...(changed.get(ch.day.slice(0, 7)) ?? []), ch.label]);
   const monthCols: Col[] = span.map((key, i) => {
     const m = byKey.get(key);
     const v = m && (m.b?.n ?? 0) > 0 ? whOf(m.b) : null;
@@ -107,6 +114,7 @@ function Body({ c }: { c: Ctx }) {
       value: v,
       thin: v !== null && isThin(m?.b?.n),
       over: v !== null ? (temp ?? null) : null,
+      mark: changed.has(key) ? changed.get(key)!.join(', ') : undefined,
       title:
         v === null
           ? `${monthLabel(key)}: no data`
@@ -218,6 +226,8 @@ function Body({ c }: { c: Ctx }) {
           <SrTable caption={`Consumption by month, ${eU}`} head={['Month', eU, `Temperature ${tU}`, 'Drives']} rows={monthCols.map((x) => [monthLabel(x.key), x.value === null ? 'no data' : int(x.value), x.over === null || x.over === undefined ? '' : deg(x.over), byKey.get(x.key)?.b?.n ?? 0])} />
         </Panel>
       )}
+
+      <SetupPanel vin={c.vin} fmt={fmt} historyOnly={c.vehicle.historyOnly} />
 
       {histCols.length > 1 && histTotal > 0 && (
         <Panel k={`Time at speed, ${fmt.speedU}`} how={{ id: 'speedHist', n: drives, unit: 'drives' }}>

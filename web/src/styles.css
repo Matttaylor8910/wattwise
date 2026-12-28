@@ -17,6 +17,8 @@
   --ground: #0c0d0f;
   --surface: #16181b;
   --surface-2: #1d2024;
+  /* Very light film grain for hero cards: a 140 px noise tile, drawn by the browser. */
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .06 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   --line: #262a2f;
   --bar: #3a3f46;
   --text: #f3f1ea;
@@ -256,6 +258,10 @@ button.row:hover .t {
   gap: 6px;
   flex: none;
 }
+.pill:not(.on):hover {
+  color: var(--text);
+  border-color: var(--bar);
+}
 .pill.on {
   background: var(--text);
   color: var(--ground);
@@ -306,6 +312,35 @@ button.row:hover .t {
 }
 .btn:hover:not(:disabled) {
   background: var(--surface-2);
+}
+/* One pressed state for everything that can be pressed. */
+.btn,
+.pill,
+.carchip,
+.chip,
+.iconbtn,
+.tile,
+.hubcard,
+.seg button,
+.stepper button,
+.swatch {
+  transition: background 0.15s, border-color 0.15s, color 0.15s, transform 0.1s;
+}
+.btn:active:not(:disabled),
+.pill:active,
+.carchip:active,
+.chip:active,
+.iconbtn:active,
+a.tile:active,
+a.card:active,
+.hubcard:active,
+.seg button:active,
+.stepper button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+a.row:active,
+button.row:active {
+  background: rgba(255, 255, 255, 0.03);
 }
 .btn.primary {
   background: var(--lime);
@@ -484,6 +519,11 @@ button.row:hover .t {
   font-weight: 600;
   font-size: 14px;
 }
+.seg button:not([aria-pressed='true']):hover,
+.stepper button:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--surface);
+}
 .seg button[aria-pressed='true'] {
   background: var(--text);
   color: var(--ground);
@@ -594,6 +634,9 @@ button.row:hover .t {
 }
 .act.charge {
   color: var(--blue);
+}
+.act.fast {
+  color: var(--lime);
 }
 .notice {
   display: flex;
@@ -865,6 +908,9 @@ dialog.sheet .inner {
   position: absolute;
   inset: -3px 0;
 }
+.chip:not(.on):hover {
+  color: var(--text);
+}
 .chip.on {
   background: var(--text);
   border-color: var(--text);
@@ -959,7 +1005,7 @@ dialog.sheet .inner {
     padding-right: 16px;
   }
   .hero-pct {
-    font-size: 84px !important;
+    font-size: 66px;
   }
 }
 
@@ -970,7 +1016,19 @@ dialog.sheet .inner {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
+    animation-delay: 0s !important;
     scroll-behavior: auto !important;
+  }
+  /* A steady cable instead of a pulse. */
+  .car .car-pulse {
+    animation: none;
+    stroke-dasharray: none;
+    opacity: 0.55;
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
   }
 }
 
@@ -1054,6 +1112,153 @@ dialog.sheet .inner {
 }
 .daysep + .row {
   border-top: 0;
+}
+
+/* ---------- Car art (components/CarArt.tsx) ---------- */
+.car {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.car-asleep .car-body {
+  filter: saturate(0.75) brightness(0.74);
+}
+.car-muted .car-body {
+  filter: grayscale(0.8) brightness(0.66);
+}
+/* The one thing in the app that keeps moving: energy running up the cable while the car charges. */
+.car-pulse {
+  animation: car-pulse 2.6s linear infinite;
+}
+@keyframes car-pulse {
+  from {
+    stroke-dashoffset: 100;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.car-thumb {
+  flex: none;
+  width: 52px;
+}
+
+/* Vehicle chips on Garage: the car, small, and its name. */
+.carchip {
+  height: 44px;
+  padding: 0 14px 0 8px;
+  border-radius: 22px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  font: 600 14px Inter, system-ui, sans-serif;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.carchip .car-thumb {
+  width: 46px;
+  opacity: 0.7;
+}
+.carchip:hover {
+  color: var(--text);
+  border-color: var(--bar);
+}
+.carchip.on {
+  background: var(--surface-2);
+  border-color: var(--bar);
+  color: var(--text);
+}
+.carchip.on .car-thumb {
+  opacity: 1;
+}
+
+/* Depth for hero cards: a soft light from above and a very light grain. No image files. */
+.depth {
+  background:
+    var(--grain),
+    radial-gradient(120% 70% at 50% 0%, rgba(255, 255, 255, 0.06), transparent 62%),
+    linear-gradient(180deg, #1a1d21, #141619);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+/* Garage hero: the car, then the number. A card on a phone; from 700 px the hero panel is the card. */
+.hero-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 16px 16px 14px;
+  border-radius: 20px;
+}
+.hero-stage .car {
+  margin: 2px 0 -2px;
+}
+.hero-pct {
+  font-size: 76px;
+  line-height: 0.9;
+  letter-spacing: -0.04em;
+}
+.hero-pct .u {
+  font-size: 30px;
+  color: var(--muted);
+  letter-spacing: 0;
+}
+/* A sold or history-only car gets the same card as a live one, quieter. */
+.g-intro {
+  padding: 16px 16px 18px;
+  border-radius: 20px;
+}
+.g-intro .car {
+  max-width: 420px;
+  margin: 4px 0 6px;
+}
+
+/* View transitions between screens, where the browser has them: a short cross-fade. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.18s;
+}
+
+/* Things that draw themselves in once: chart lines and bars. */
+.draw {
+  stroke-dasharray: 1;
+  animation: draw 0.6s ease-out both;
+}
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+.fadein {
+  animation: fadein 0.5s ease-out 0.15s both;
+}
+@keyframes fadein {
+  from {
+    opacity: 0;
+  }
+}
+.bars > div > span,
+.cols > button > span {
+  transform-origin: bottom;
+  animation: grow 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes grow {
+  from {
+    transform: scaleY(0);
+  }
+}
+.hbar .track i {
+  transform-origin: left;
+  animation: growx 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes growx {
+  from {
+    transform: scaleX(0);
+  }
 }
 
 /* Garage insight teasers: one card of rows on a phone. */
@@ -1146,7 +1351,20 @@ dialog.sheet .inner {
     min-width: 0;
     padding: 24px;
     border-radius: 20px;
-    background: var(--surface);
+  }
+  /* The panel carries the depth here, so the stage inside it is plain. */
+  .hero-stage {
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    gap: 12px;
+  }
+  .hero-pct {
+    font-size: 96px;
+  }
+  .hero-pct .u {
+    font-size: 36px;
   }
 
   .g-hero .act:not(.off),
@@ -1234,7 +1452,6 @@ dialog.sheet .inner {
     justify-content: center;
     padding: 24px;
     border-radius: 20px;
-    background: var(--surface);
   }
   .g-range {
     grid-area: range;
@@ -1348,17 +1565,21 @@ dialog.sheet .inner {
   .sidecar {
     min-height: 52px;
     padding: 6px 12px;
+    gap: 8px;
     font-size: 14px;
   }
-  .sidecar .dot {
-    flex: none;
-    width: 8px;
-    height: 8px;
-    border-radius: 4px;
-    background: var(--bar);
+  .sidecar .car-thumb {
+    width: 54px;
+    margin-left: -4px;
+    opacity: 0.6;
+    transition: opacity 0.15s;
   }
-  .sidecar.on .dot {
-    background: var(--lime);
+  .sidecar:hover .car-thumb,
+  .sidecar.on .car-thumb {
+    opacity: 1;
+  }
+  .sidecar.on {
+    box-shadow: inset 2px 0 0 var(--lime);
   }
 
   .app {
@@ -1526,4 +1747,58 @@ dialog.sheet .inner {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
+}
+
+/* Small layout helpers */
+.hrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.grow {
+  flex: 1;
+}
+.tagon {
+  margin-left: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--lime);
+}
+
+
+/* Vehicle controls */
+button.act.tap {
+  width: 100%;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s, transform 0.1s;
+}
+button.act.tap:hover {
+  border-color: #3a3f46;
+  color: var(--text);
+}
+button.act.tap.warn:hover {
+  color: var(--amber);
+}
+button.act.tap.charge:hover {
+  color: var(--blue);
+}
+button.act.tap:active {
+  transform: scale(0.97);
+}
+.g-controls.can {
+  grid-template-columns: repeat(4, minmax(0, 1fr)) 44px;
+  gap: 6px;
+}
+.g-controls.can .act {
+  padding: 0 2px;
+  letter-spacing: -0.01em;
+}
+/* The fifth chip is a quiet overflow: three dots, no caption. */
+.act.more {
+  font-size: 0;
+  gap: 0;
+}
+button.act.tap.fast:hover {
+  color: var(--lime);
 }

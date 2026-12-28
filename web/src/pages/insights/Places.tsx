@@ -35,6 +35,12 @@ function tileKey(r: Region): string | null {
 }
 
 /** "Mar 2022" from a day key. */
+/** The short code a region is known by on a license plate or a map: "US-ID" gives "ID". */
+const abbr = (code: string | undefined): string | null => {
+  const m = /^(?:[A-Z]{2}-)?([A-Z]{2,3})$/.exec(code ?? '');
+  return m ? m[1] : null;
+};
+
 function monthYear(day: string | undefined): string {
   if (!day || !/^\d{4}-\d{2}/.test(day)) return '';
   return `${monthShort(Number(day.slice(5, 7)))} ${day.slice(0, 4)}`;
@@ -148,7 +154,13 @@ function Body({ c }: { c: Ctx }) {
               const fresh = isNew(r);
               return (
                 <div className="row" key={r.code ?? r.name ?? i} style={i === 0 ? { borderTop: 0 } : undefined}>
-                  <RowIcon icon="flag" tone={fresh ? 'lime' : i === 0 ? 'blue' : 'plain'} />
+                  {abbr(r.code) ? (
+                    <span className={`ricon region ${fresh ? 'lime' : i === 0 ? 'blue' : 'plain'}`} aria-hidden="true">
+                      {abbr(r.code)}
+                    </span>
+                  ) : (
+                    <RowIcon icon="flag" tone={fresh ? 'lime' : i === 0 ? 'blue' : 'plain'} />
+                  )}
                   <span style={{ minWidth: 0, flex: 1 }}>
                     <span className="t trunc" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <span className="trunc">{r.name ?? r.code}</span>

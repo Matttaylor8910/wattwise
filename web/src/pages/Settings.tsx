@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router';
 import { Icon } from '../components/icons';
+import Car from '../components/settings/Car';
+import Controls from '../components/settings/Controls';
 import Comparison from '../components/settings/Comparison';
 import Cost from '../components/settings/Cost';
 import Notifications from '../components/settings/Notifications';
@@ -105,6 +107,8 @@ export default function Settings() {
 
       <Notifications />
       <Tesla />
+      <Controls />
+      <Car />
 
       <section className="section" aria-labelledby="prefs-h">
         <h2 className="k" id="prefs-h">

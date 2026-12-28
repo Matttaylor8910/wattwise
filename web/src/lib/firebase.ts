@@ -41,6 +41,37 @@ if (import.meta.env.DEV && import.meta.env.VITE_EMULATORS) {
   connectFunctionsEmulator(functions, '127.0.0.1', 5001);
 }
 
+export type CarState = 'online' | 'asleep' | 'offline' | 'unknown';
+export type CommandOutcome = 'sent' | 'asleep' | 'wake_failed' | 'key_not_paired' | 'throttled' | 'rate_limited' | 'rejected' | 'tesla_error' | 'unavailable';
+
+/** What `vehicleCommand` answers (docs/ARCHITECTURE.md, "Vehicle commands"). `message` is ready to show. */
+export interface CommandResult {
+  ok: boolean;
+  outcome: CommandOutcome;
+  message: string;
+  command: string;
+  state: CarState;
+  woke: boolean;
+  refreshed: boolean;
+  pairingUrl?: string;
+  retryAfterS?: number;
+  auditId?: string;
+}
+
+export interface CommandStatus {
+  ready: boolean;
+  linked: boolean;
+  scopesOk: boolean;
+  /** null = Tesla has not answered yet. */
+  keyPaired: boolean | null;
+  protocolRequired: boolean | null;
+  checkedAt: number | null;
+  pairingUrl: string;
+  reason?: string;
+  state: CarState;
+  commands: { name: string; group: 'climate' | 'charging' | 'vehicle'; label: string }[];
+}
+
 export function call<In, Out>(name: string, data?: In): Promise<Out> {
   return httpsCallable<In, Out>(functions, name)((data ?? {}) as In).then((r) => r.data);
 }
@@ -55,6 +86,9 @@ export const api = {
   refreshVehicle: (vin: string, wake: boolean) =>
     call<{ vin: string; wake: boolean }, { ok: boolean; state?: string }>('refreshVehicle', { vin, wake }),
   sendTestPush: () => call<object, { sent: number }>('sendTestPush'),
+  commandStatus: (vin: string, refresh = false) => call<{ vin: string; refresh?: boolean }, CommandStatus>('commandStatus', refresh ? { vin, refresh } : { vin }),
+  vehicleCommand: (vin: string, command: string, params?: Record<string, unknown>, wake = false) =>
+    call<{ vin: string; command: string; params?: Record<string, unknown>; wake?: boolean }, CommandResult>('vehicleCommand', { vin, command, ...(params ? { params } : {}), ...(wake ? { wake } : {}) }),
 };
 
 /** A short, human message for anything thrown by Firebase. */

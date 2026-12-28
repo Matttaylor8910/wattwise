@@ -208,7 +208,7 @@ function DriveRow({ d, vin }: { d: Drive; vin: string }) {
   const from = d.startBattery !== undefined ? Math.max(0, Math.min(100, d.startBattery)) : undefined;
   const to = d.endBattery !== undefined ? Math.max(0, Math.min(100, d.endBattery)) : undefined;
   return (
-    <NavLink className={({ isActive }) => (isActive ? 'row on' : 'row')} to={`/drives/${vin}/${d.id}`}>
+    <NavLink viewTransition className={({ isActive }) => (isActive ? 'row on' : 'row')} to={`/drives/${vin}/${d.id}`}>
       <span className={`ricon${b.cls}`} aria-hidden="true">
         <Icon name={b.icon} size={18} />
       </span>

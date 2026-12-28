@@ -126,6 +126,9 @@ In-app history of what was sent. `{ type, title, body, url, vin?, sentAt: Timest
 }
 ```
 
+Per-car look (paint color and finish) and dated setup (rack, tent, wheel sets) are the only vehicle
+data a member writes; their contract is in [SETUP.md](SETUP.md).
+
 ### `vehicles/{vin}/drives/{id}` (member-readable)
 ```ts
 {

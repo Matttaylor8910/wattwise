@@ -59,6 +59,8 @@ export interface Vehicle {
   sold?: boolean;
   /** Known only from Tesla's bills: Supercharger sessions and estimated routes, no drives, never tracked. */
   historyOnly?: boolean;
+  /** Tesla's last answer about sending commands to this car. */
+  commandAccess?: { keyPaired?: boolean; protocolRequired?: boolean; checkedAt?: Timestamp };
   live?: Live;
   totals?: Totals;
   range100?: { firstMi?: number; firstMonth?: string; latestMi?: number; latestMonth?: string };

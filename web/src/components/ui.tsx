@@ -21,7 +21,7 @@ export function TabBar() {
   return (
     <nav className="tabbar" aria-label="Main">
       {TABS.map((t) => (
-        <NavLink key={t.to} to={t.to} end={t.to === '/'} className={({ isActive }) => (isActive || (inInsights && t.to === '/insights') ? 'tab active' : 'tab')}>
+        <NavLink key={t.to} to={t.to} end={t.to === '/'} viewTransition className={({ isActive }) => (isActive || (inInsights && t.to === '/insights') ? 'tab active' : 'tab')}>
           <Icon name={t.icon} size={22} />
           {t.label}
         </NavLink>
@@ -353,7 +353,7 @@ export function Tile({ k, value, note, to, color }: { k: string; value: ReactNod
     </>
   );
   return to ? (
-    <NavLink to={to} className="tile">
+    <NavLink to={to} viewTransition className="tile">
       {body}
     </NavLink>
   ) : (

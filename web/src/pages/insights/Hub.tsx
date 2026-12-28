@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import CarThumb from '../../components/CarThumb';
 import { Link } from 'react-router';
 import { Spark } from '../../components/insightCharts';
 import { NotBuilt, RowIcon, isBare, ScopeButton, periodLabel, periodPhrase, useScope, type Tone } from '../../components/insights';
@@ -238,8 +239,13 @@ export default function Hub() {
 
   return (
     <div className="page fade">
-      <div className="between">
+      <div className="between hub-head">
         <h1 className="h1">Insights</h1>
+        {vehicle && (
+          <span className="hub-car" aria-hidden="true">
+            <CarThumb v={vehicle} />
+          </span>
+        )}
         <ScopeButton scope={scope} />
       </div>
       {body}

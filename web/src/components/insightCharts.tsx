@@ -44,6 +44,8 @@ export interface Col {
   color?: string;
   /** Value for the optional overlay line. */
   over?: number | null;
+  /** Something changed in this slot (the car's setup, say): a small marker above the column, and this text in the readout. */
+  mark?: string;
 }
 
 export function Columns({
@@ -88,7 +90,7 @@ export function Columns({
 
   return (
     <div ref={ref}>
-      <Readout>{picked ? picked.title : summary}</Readout>
+      <Readout>{picked ? `${picked.title}${picked.mark ? `. ${picked.mark}` : ''}` : summary}</Readout>
       <div className="cols" role="group" aria-label={label} style={{ gridTemplateColumns: grid, gap: g, height }} onPointerLeave={(e) => e.pointerType === 'mouse' && setSel(null)}>
         {cols.map((c) => {
           const h = c.value === null ? 0 : Math.max(3, Math.round(((c.value - min) / (max - min)) * height));
@@ -97,18 +99,19 @@ export function Columns({
               type="button"
               key={c.key}
               className={`${c.value === null ? 'none' : c.thin ? 'thin' : ''}${sel === c.key ? ' on' : ''}`}
-              aria-label={c.title}
+              aria-label={c.mark ? `${c.title}. ${c.mark}` : c.title}
               aria-pressed={sel === c.key}
               onClick={() => setSel((s) => (s === c.key ? null : c.key))}
               onPointerEnter={(e) => e.pointerType === 'mouse' && setSel(c.key)}
             >
               <span style={{ height: h, background: c.value === null || c.thin ? undefined : (c.color ?? color) }} />
+              {c.mark && <i className="mk" />}
             </button>
           );
         })}
         {overlay && overPts.includes(' ') && (
           <svg className="over" viewBox={`0 0 ${cols.length} 100`} preserveAspectRatio="none" aria-hidden="true">
-            <polyline points={overPts} fill="none" stroke={overlay.color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+            <polyline className="fadein" points={overPts} fill="none" stroke={overlay.color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
           </svg>
         )}
       </div>
@@ -126,10 +129,11 @@ export function Columns({
 }
 
 /** Key for hatched and missing columns, shown only when a chart has any. */
-export function ColumnKey({ cols, thinText = 'few samples', overlay }: { cols: Col[]; thinText?: string; overlay?: { color: string; label: string } }) {
+export function ColumnKey({ cols, thinText = 'few samples', overlay, markText = 'setup changed' }: { cols: Col[]; thinText?: string; overlay?: { color: string; label: string }; markText?: string }) {
   const thin = cols.some((c) => c.thin && c.value !== null);
   const none = cols.some((c) => c.value === null);
-  if (!thin && !none && !overlay) return null;
+  const marked = cols.some((c) => c.mark);
+  if (!thin && !none && !overlay && !marked) return null;
   return (
     <div className="legend sub">
       {overlay && (
@@ -148,6 +152,12 @@ export function ColumnKey({ cols, thinText = 'few samples', overlay }: { cols: C
         <span>
           <i className="sw none" />
           no data
+        </span>
+      )}
+      {marked && (
+        <span>
+          <i className="mk" />
+          {markText}
         </span>
       )}
     </div>
@@ -527,7 +537,7 @@ export function LineChart({
                 <polygon points={`${geo.x(s.points[0].x).toFixed(1)},${bottom} ${pts} ${geo.x(s.points[s.points.length - 1].x).toFixed(1)},${bottom}`} fill={s.color} fillOpacity="0.1" />
               )}
               {s.dots !== 'only' && s.points.length > 1 && (
-                <polyline points={pts} fill="none" stroke={s.color} strokeWidth={s.width ?? 2.5} strokeDasharray={s.dashed ? '4 5' : undefined} strokeLinejoin="round" strokeLinecap="round" />
+                <polyline className={s.dashed ? 'fadein' : 'draw'} pathLength={s.dashed ? undefined : 1} points={pts} fill="none" stroke={s.color} strokeWidth={s.width ?? 2.5} strokeDasharray={s.dashed ? '4 5' : undefined} strokeLinejoin="round" strokeLinecap="round" />
               )}
               {(s.dots || s.points.length === 1) &&
                 s.points.map((p, i) => <circle key={i} cx={geo.x(p.x)} cy={geo.y(p.y)} r={s.dots === 'only' ? 3 : 2.5} fill={s.color} fillOpacity={p.faded ? 0.3 : s.dots === 'only' ? 0.75 : 1} />)}
@@ -605,7 +615,7 @@ export function Spark({ values, color = 'var(--lime)', width = 72, height = 24, 
   const last = pts[pts.length - 1].split(',');
   return (
     <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true} style={{ flex: 'none' }}>
-      <polyline points={pts.join(' ')} fill="none" stroke={color} strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" opacity="0.8" />
+      <polyline className="draw" pathLength={1} points={pts.join(' ')} fill="none" stroke={color} strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" opacity="0.8" />
       <circle cx={last[0]} cy={last[1]} r="2.2" fill={color} />
     </svg>
   );

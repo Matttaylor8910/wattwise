@@ -2,6 +2,7 @@ import { NavLink, useLocation, useNavigate, useSearchParams } from 'react-router
 import { MODEL_NAMES } from '../lib/format';
 import { Mark } from '../pages/Gate';
 import { useData } from '../state/data';
+import CarThumb from './CarThumb';
 import { Icon } from './icons';
 import { TABS } from './ui';
 
@@ -43,7 +44,7 @@ export default function Sidebar() {
       </NavLink>
       <nav className="sidenav" aria-label="Main">
         {TABS.map((t) => (
-          <NavLink key={t.to} to={t.to} end={t.to === '/'} className={({ isActive }) => (isActive || (inInsights && t.to === '/insights') ? 'sidelink active' : 'sidelink')}>
+          <NavLink key={t.to} to={t.to} end={t.to === '/'} viewTransition className={({ isActive }) => (isActive || (inInsights && t.to === '/insights') ? 'sidelink active' : 'sidelink')}>
             <Icon name={t.icon} size={20} />
             {t.label}
           </NavLink>
@@ -56,7 +57,7 @@ export default function Sidebar() {
             const on = v.vin === vehicle?.vin;
             return (
               <button key={v.vin} type="button" className={on ? 'sidecar on' : 'sidecar'} aria-pressed={on} onClick={() => pick(v.vin)}>
-                <span className="dot" aria-hidden="true" />
+                <CarThumb v={v} />
                 <span style={{ minWidth: 0, flex: 1 }}>
                   <span className="trunc" style={{ display: 'block' }}>
                     {v.name}
@@ -71,7 +72,7 @@ export default function Sidebar() {
           })}
         </div>
       )}
-      <NavLink to="/settings" className={({ isActive }) => (isActive ? 'sidelink active foot' : 'sidelink foot')}>
+      <NavLink to="/settings" viewTransition className={({ isActive }) => (isActive ? 'sidelink active foot' : 'sidelink foot')}>
         <Icon name="gear" size={20} />
         Settings
       </NavLink>

@@ -129,8 +129,8 @@ export function SeriesChart({ title, summary, t, v, color, height: designed = 72
           onPointerCancel={() => setAt(null)}
         >
           <line x1="0" y1={height - 1} x2={w} y2={height - 1} stroke="var(--line)" />
-          <polygon points={`0,${height - 1} ${geo.pts} ${w},${height - 1}`} fill={color} fillOpacity="0.12" />
-          <polyline points={geo.pts} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+          <polygon className="fadein" points={`0,${height - 1} ${geo.pts} ${w},${height - 1}`} fill={color} fillOpacity="0.12" />
+          <polyline className="draw" pathLength={1} points={geo.pts} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
           {at !== null && (
             <>
               <line x1={geo.xs[at]} y1="0" x2={geo.xs[at]} y2={height - 1} stroke="var(--muted)" strokeDasharray="2 3" />
@@ -162,7 +162,7 @@ function niceStep(span: number): number {
   return 500;
 }
 
-export function RangeLine({ points, aria, format, monthText }: { points: RangePoint[]; aria: string; format: (v: number) => string; monthText: (m: string) => string }) {
+export function RangeLine({ points, aria, format, monthText, marks }: { points: RangePoint[]; aria: string; format: (v: number) => string; monthText: (m: string) => string; /** Months (`YYYY-MM`) when something changed, drawn as small ticks on the baseline. */ marks?: { month: string; label: string }[] }) {
   const [ref, w] = useWidth();
   const [at, setAt] = useState<number | null>(null);
   const svg = useRef<SVGSVGElement>(null);
@@ -229,6 +229,13 @@ export function RangeLine({ points, aria, format, monthText }: { points: RangePo
     setAt(best);
   };
   const shown = at !== null ? points[at] : null;
+  // Where each marked month falls on the axis; months outside the readings are dropped.
+  const [fy, fm] = points[0].month.split('-').map(Number);
+  const span = Math.max(1, lastPt.i);
+  const ticks = (marks ?? [])
+    .map((m) => ({ ...m, i: (Number(m.month.slice(0, 4)) - fy) * 12 + Number(m.month.slice(5, 7)) - fm + points[0].i }))
+    .filter((m) => m.i >= 0 && m.i <= span);
+  const shownMark = shown ? ticks.filter((m) => m.month === shown.month).map((m) => m.label).join(', ') : '';
   // Thin the year labels when they would collide.
   const minGap = 38;
   const yearTicks = geo.years.filter((t, k, a) => k === 0 || t.x - a[k - 1].x >= minGap || a.length < 2);
@@ -236,7 +243,7 @@ export function RangeLine({ points, aria, format, monthText }: { points: RangePo
   return (
     <div ref={ref}>
       <div className="sub" style={{ minHeight: 18, textAlign: 'right', marginTop: -4 }}>
-        {shown ? `${format(shown.value)} in ${monthText(shown.month)}` : '\u00a0'}
+        {shown ? `${format(shown.value)} in ${monthText(shown.month)}${shownMark ? `. ${shownMark}` : ''}` : '\u00a0'}
       </div>
       <svg
         ref={svg}
@@ -265,13 +272,16 @@ export function RangeLine({ points, aria, format, monthText }: { points: RangePo
         {geo.dashed.map((d) => (
           <polyline key={d} points={d} fill="none" stroke="var(--lime)" strokeOpacity="0.45" strokeWidth="2" strokeDasharray="3 5" strokeLinecap="round" />
         ))}
-        {geo.solid.map((d) =>
+        {geo.solid.map((d, k) =>
           d.includes(' ') ? (
-            <polyline key={d} points={d} fill="none" stroke="var(--lime)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
+            <polyline key={k} className="draw" pathLength={1} points={d} fill="none" stroke="var(--lime)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
           ) : (
             <circle key={d} cx={d.split(',')[0]} cy={d.split(',')[1]} r="2" fill="var(--lime)" />
           ),
         )}
+        {ticks.map((m) => (
+          <path key={m.month} d={`M${geo.x(m.i).toFixed(1)} ${bottom + 6.5}l-3 -5h6z`} fill="var(--muted)" />
+        ))}
         <circle cx={geo.x(lastPt.i)} cy={geo.y(lastPt.value)} r="4" fill="var(--lime)" />
         {shown && (
           <>

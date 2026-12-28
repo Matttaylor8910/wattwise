@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { boundsOf, createMap, maplibregl } from '../lib/mapstyle';
+import { reducedMotion } from '../lib/motion';
 import { decodePolyline } from '../lib/polyline';
 import { Icon } from './icons';
 
@@ -14,11 +15,31 @@ export default function DriveMap({ polyline }: { polyline: string }) {
     if (!host.current || coords.length < 2) return;
     const bounds = boundsOf(coords);
     if (!bounds) return;
+    let raf = 0;
     const dispose = createMap(host.current, { bounds, fitBoundsOptions: { padding: 28, maxZoom: 15 }, cooperativeGestures: false }, (map) => {
       mapRef.current = map;
-      map.addSource('route', { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } } });
-      map.addLayer({ id: 'route-glow', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#C8F135', 'line-width': 9, 'line-opacity': 0.15 } });
+      const trace = !reducedMotion();
+      map.addSource('route', { type: 'geojson', lineMetrics: true, data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } } });
+      map.addLayer({ id: 'route-glow', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#C8F135', 'line-width': 9, 'line-opacity': trace ? 0 : 0.15 } });
       map.addLayer({ id: 'route', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#C8F135', 'line-width': 3 } });
+      if (trace) {
+        // The route draws itself once, start to finish, then the glow settles in under it.
+        const upTo = (p: number) => map.setPaintProperty('route', 'line-gradient', ['step', ['line-progress'], '#C8F135', p, 'rgba(200, 241, 53, 0)']);
+        upTo(0.001);
+        const t0 = performance.now();
+        const step = (t: number) => {
+          if (mapRef.current !== map) return;
+          const p = Math.min(1, (t - t0) / 600);
+          if (p < 1) {
+            upTo(Math.max(0.001, 1 - Math.pow(1 - p, 2)));
+            raf = requestAnimationFrame(step);
+          } else {
+            map.setPaintProperty('route', 'line-gradient', undefined);
+            map.setPaintProperty('route-glow', 'line-opacity', 0.15);
+          }
+        };
+        raf = requestAnimationFrame(step);
+      }
       map.addSource('ends', {
         type: 'geojson',
         data: {
@@ -42,6 +63,7 @@ export default function DriveMap({ polyline }: { polyline: string }) {
       });
     });
     return () => {
+      cancelAnimationFrame(raf);
       mapRef.current = null;
       dispose();
     };

@@ -1,13 +1,13 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Link, NavLink } from 'react-router';
 import { Bars } from '../components/charts';
-import { Icon } from '../components/icons';
+import { Icon, type IconName } from '../components/icons';
 import { Empty, FilterButton, ListSkeleton, Sk, Switch, useYear } from '../components/ui';
 import { int, money, moneyRound, one } from '../lib/format';
-import { useInView, useMonthly, usePaged } from '../lib/hooks';
+import { useCollection, useInView, useMonthly, usePaged } from '../lib/hooks';
 import { gapNote, inYear, slots, sum } from '../lib/stats';
 import { clock, dayKey, dayLabel, duration, monthKey } from '../lib/time';
-import type { Charge } from '../lib/types';
+import type { Charge, Place } from '../lib/types';
 import { useData } from '../state/data';
 
 /** Sessions under this are top-ups while plugged in; they are folded out of the list by default. */
@@ -15,12 +15,20 @@ const TOP_UP_KWH = 1;
 
 export const typeLabel = (c: Charge): string => (c.type === 'dc' ? 'Fast' : 'AC');
 
+/** Where a session happened, as an icon: a Supercharger stall, home, another fast charger, or a plug somewhere else. */
+export function chargeIcon(c: Charge, homes: Set<string>): IconName {
+  if (c.type === 'dc') return c.source === 'tesla' || /tesla|supercharger/i.test(`${c.fastChargerType ?? ''} ${c.place ?? ''}`) ? 'supercharger' : 'bolt';
+  return c.place && homes.has(c.place) ? 'home' : 'plug';
+}
+
 export default function Charging() {
   const { vehicle, vehiclesLoading, fmt, tz } = useData();
   const vin = vehicle?.vin;
   const { months, years, loading: monthsLoading } = useMonthly(vin);
   const year = useYear(years, monthsLoading);
   const paged = usePaged<Charge>(vin, 'charges', year, tz);
+  const places = useCollection<Place>('places');
+  const homes = useMemo(() => new Set(places.items.filter((p) => p.isHome).map((p) => p.name)), [places.items]);
   const sentinel = useInView(paged.loadMore, paged.more && !paged.loading);
   const now = new Date();
   const thisMonth = monthKey(now, tz);
@@ -203,9 +211,9 @@ export default function Charging() {
                 {newDay && (
                   <h3 className="daysep k">{dayLabel(day, tz, now)}</h3>
                 )}
-                <NavLink className={({ isActive }) => (isActive ? 'row on' : 'row')} to={`/charging/${vehicle.vin}/${c.id}`}>
+                <NavLink viewTransition className={({ isActive }) => (isActive ? 'row on' : 'row')} to={`/charging/${vehicle.vin}/${c.id}`}>
                   <span className={dc ? 'ricon dc' : 'ricon ac'} aria-hidden="true">
-                    <Icon name={dc ? 'bolt' : 'plug'} size={18} />
+                    <Icon name={chargeIcon(c, homes)} size={18} />
                   </span>
                   <span style={{ minWidth: 0, flex: 1 }}>
                     <span className="t trunc">

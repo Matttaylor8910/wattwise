@@ -29,7 +29,7 @@ export default function Cost() {
     ['Data requests', data?.teslaDataRequests, 'Reading a car while it is awake'],
     ['Wakes', data?.teslaWakes, 'About 2 cents each. Only when you ask'],
     ['Account checks', data?.teslaListRequests, 'Asking whether each car is awake'],
-    ['Commands', data?.teslaCommands, 'None in this version'],
+    ['Commands', data?.teslaCommands, 'A tenth of a cent each. Climate, charging, lock'],
   ];
 
   return (

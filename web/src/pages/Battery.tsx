@@ -6,6 +6,8 @@ import { Empty, FilterButton, Segmented, Sk } from '../components/ui';
 import { int, one } from '../lib/format';
 import { useDoc, useMonthly } from '../lib/hooks';
 import { HISTORY_ONLY } from '../lib/layout';
+import { useFitments } from '../lib/look';
+import { setupChanges } from '../lib/setup';
 import { arr, num, type StatsDoc } from '../lib/statsTypes';
 import { dayShort, monthLabel, monthName } from '../lib/time';
 import type { Vehicle } from '../lib/types';
@@ -245,6 +247,12 @@ function Capacity({ stats, vehicle }: { stats: StatsDoc; vehicle: Vehicle }) {
 
 export default function Battery() {
   const { vehicle, vehicles, vehiclesLoading, setVin, fmt } = useData();
+  const { fitments } = useFitments(vehicle?.vin);
+  const setupMarks = useMemo(() => {
+    const by = new Map<string, string[]>();
+    for (const ch of setupChanges(fitments)) by.set(ch.day.slice(0, 7), [...(by.get(ch.day.slice(0, 7)) ?? []), ch.label]);
+    return [...by.entries()].map(([month, labels]) => ({ month, label: labels.join(', ') }));
+  }, [fitments]);
   const { months, loading } = useMonthly(vehicle?.vin);
   // Capacity, projection and cycles come from the nightly stats; the page works without them.
   const { data: stats } = useDoc<StatsDoc>(vehicle ? `vehicles/${vehicle.vin}/stats/lifetime` : null);
@@ -344,8 +352,17 @@ export default function Battery() {
                     points={model.points}
                     format={(v) => String(Math.round(v))}
                     monthText={(m) => monthLabel(m)}
+                    marks={setupMarks}
                     aria={`Rated range at 100 percent, from ${fmt.dist(firstMi)} ${fmt.dU} in ${monthLabel(model.first.month)} to ${fmt.dist(latestMi)} ${fmt.dU} in ${monthLabel(model.latest.month)}`}
                   />
+                  {setupMarks.length > 0 && (
+                    <div className="legend sub" style={{ marginTop: 0 }}>
+                      <span>
+                        <i className="mk" />
+                        setup changed
+                      </span>
+                    </div>
+                  )}
                   <How id="range100" n={model.samples || undefined} unit="charges that reached 80% or more" />
                 </div>
               )}

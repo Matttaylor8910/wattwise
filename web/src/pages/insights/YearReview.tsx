@@ -1,7 +1,10 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ColumnKey, Columns, YearStrip, type Col } from '../../components/insightCharts';
+import CarArt from '../../components/CarArt';
 import { HISTORY_ONLY } from '../../lib/layout';
+import { isWheelStyle, setupOn, useFitments, useLook } from '../../lib/look';
+import { Count } from '../../lib/motion';
 import { How, InsightPage, RowIcon, Tag, coverageNote, isBare, kFact, type Ctx, type Tone } from '../../components/insights';
 import { Icon, type IconName } from '../../components/icons';
 import { int, money, moneyRound, one } from '../../lib/format';
@@ -22,6 +25,19 @@ function Num({ value, unit, label }: { value: ReactNode; unit?: string; label: s
       <div className="sub" style={{ marginTop: 4 }}>
         {label}
       </div>
+    </div>
+  );
+}
+
+/** The car as it stood that year: its paint, and whatever was on it when the year ended (or today, for this year). */
+function Cover({ vehicle, year, today }: { vehicle: Ctx['vehicle']; year: number; today: string }) {
+  const look = useLook(vehicle);
+  const { fitments } = useFitments(vehicle.vin);
+  const end = `${year}-12-31`;
+  const on = setupOn(fitments, end < today ? end : undefined);
+  return (
+    <div className="story-car" aria-hidden="true">
+      <CarArt model={vehicle.model} color={look.color} finish={look.finish} rack={!!on.rack || !!on.tent} tent={!!on.tent} wheels={isWheelStyle(on.wheels?.style) ? on.wheels.style : 'stock'} mode={vehicle.sold || vehicle.historyOnly ? 'muted' : 'parked'} />
     </div>
   );
 }
@@ -123,10 +139,11 @@ function Story({ stats, life, year, vehicle, vin, fmt, tz, link, years }: Ctx) {
 
   return (
     <div className="story">
-      <section className="story-hero clear-rail" aria-label={`${y} at a glance`}>
+      <section className="story-hero depth clear-rail" aria-label={`${y} at a glance`}>
         <div className="yr">{String(y).split('').join(' ')}</div>
+        <Cover vehicle={vehicle} year={y} today={today} />
         <div className="huge">
-          {bare ? int(t.energyAddedKwh ?? 0) : fmt.dist(miles)}
+          <Count value={bare ? (t.energyAddedKwh ?? 0) : fmt.conv(miles)} id={`year-${vin}-${y}`} />
           <small> {bare ? 'kWh' : unit}</small>
         </div>
         {bare ? (

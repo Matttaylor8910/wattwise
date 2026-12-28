@@ -1,18 +1,25 @@
 import { limit, orderBy } from 'firebase/firestore';
 import { Suspense, lazy, useMemo, useState } from 'react';
 import { Link } from 'react-router';
+import CarArt, { type CarMode } from '../components/CarArt';
+import CarThumb from '../components/CarThumb';
+import type { ControlGroup } from '../components/Controls';
 import GarageTeasers from '../components/GarageTeasers';
 import { Icon, type IconName } from '../components/icons';
 import { Empty, Sheet, Sk, Spinner, Tile, toast } from '../components/ui';
+import { canCommand } from '../lib/commands';
 import { api, errorMessage } from '../lib/firebase';
 import { MODEL_NAMES, int, money, one } from '../lib/format';
 import { useCollection, useDoc, useNow } from '../lib/hooks';
 import { HISTORY_ONLY, TABLET, trimLabel, useMedia } from '../lib/layout';
+import { useCarLook } from '../lib/look';
+import { Count } from '../lib/motion';
 import { ago, clock, dateShort, dayKey, duration, monthKey, monthLabel, monthName, toDate } from '../lib/time';
 import type { Charge, Drive, Usage, Vehicle } from '../lib/types';
 import { useData } from '../state/data';
 
 const CarMap = lazy(() => import('../components/CarMap'));
+const Controls = lazy(() => import('../components/Controls'));
 
 const RECENT = [orderBy('startAt', 'desc'), limit(12)];
 const LAST = [orderBy('startAt', 'desc'), limit(1)];
@@ -23,7 +30,8 @@ function Header() {
     <div className="between g-head">
       <div className="pills" role="group" aria-label="Vehicle">
         {vehicles.map((v) => (
-          <button key={v.vin} className={v.vin === vehicle?.vin ? 'pill on' : 'pill'} aria-pressed={v.vin === vehicle?.vin} onClick={() => setVin(v.vin)}>
+          <button key={v.vin} className={v.vin === vehicle?.vin ? 'carchip on' : 'carchip'} aria-pressed={v.vin === vehicle?.vin} onClick={() => setVin(v.vin)}>
+            <CarThumb v={v} />
             {v.name}
           </button>
         ))}
@@ -39,11 +47,17 @@ function modelLine(v: Vehicle): string {
   return [v.year, MODEL_NAMES[v.model ?? 'unknown'] ?? 'Tesla', trimLabel(v.trim)].filter(Boolean).join(' ');
 }
 
+/** A fast (DC) charge: the charger says so, or the power is beyond anything AC delivers. DC is lime, AC blue. */
+const isFast = (v: Vehicle): boolean => {
+  const l = v.live;
+  return l?.chargingState === 'Charging' && ((!!l.fastChargerType && !/invalid|^$/i.test(l.fastChargerType)) || (l.chargerPowerKw ?? 0) > 25);
+};
+
 function statusOf(v: Vehicle): { label: string; color: string } {
   if (v.sold) return { label: 'Sold', color: 'var(--muted)' };
   if (!v.linked && !v.live) return { label: 'History only', color: 'var(--muted)' };
   if (v.activity === 'driving') return { label: 'Driving', color: 'var(--lime)' };
-  if (v.activity === 'charging') return { label: 'Charging', color: 'var(--blue)' };
+  if (v.activity === 'charging') return { label: isFast(v) ? 'Fast charging' : 'Charging', color: isFast(v) ? 'var(--lime)' : 'var(--blue)' };
   if (v.state === 'asleep' || v.activity === 'asleep') return { label: 'Asleep', color: 'var(--muted)' };
   if (v.state === 'offline') return { label: 'Offline', color: 'var(--muted)' };
   if (v.activity === 'parked') return { label: 'Parked', color: 'var(--lime)' };
@@ -76,12 +90,21 @@ function range100Note(v: Vehicle, now: Date, tz: string): string | undefined {
 
 /* ---------- Live vehicle ---------- */
 
-function Chip({ icon, label, tone = 'on' }: { icon: IconName; label: string; tone?: 'on' | 'off' | 'warn' | 'charge' }) {
+function Chip({ icon, label, tone = 'on', onClick, hint }: { icon: IconName; label: string; tone?: 'on' | 'off' | 'warn' | 'charge' | 'fast'; onClick?: () => void; hint?: string }) {
+  const cls = `act ${tone === 'on' ? '' : tone}`;
+  if (!onClick) {
+    return (
+      <div className={cls}>
+        <Icon name={icon} />
+        {label}
+      </div>
+    );
+  }
   return (
-    <div className={`act ${tone === 'on' ? '' : tone}`}>
+    <button type="button" className={`${cls} tap`} onClick={onClick} aria-label={`${label}. ${hint ?? 'Controls'}`} aria-haspopup="dialog">
       <Icon name={icon} />
       {label}
-    </div>
+    </button>
   );
 }
 
@@ -142,6 +165,9 @@ function Hero({ v, lastSeen }: { v: Vehicle; lastSeen: { pct: number; at: Date }
   const lowAt = settings.notifications.lowBattery.thresholdPct;
   const low = pct !== null && pct < lowAt && !charging;
   const limitPct = live?.chargeLimitSoc;
+  const car = useCarLook(v);
+  const fast = charging && isFast(v);
+  const mode: CarMode = !hasLive ? 'asleep' : charging ? 'charging' : v.activity === 'driving' ? 'driving' : asleep || v.state === 'offline' ? 'asleep' : 'parked';
 
   let note = '';
   let noteColor = 'var(--muted)';
@@ -152,7 +178,7 @@ function Hero({ v, lastSeen }: { v: Vehicle; lastSeen: { pct: number; at: Date }
     if (live?.chargerPowerKw) bits[0] += ` at ${one(live.chargerPowerKw).replace(/\.0$/, '')} kW`;
     if (live?.minutesToFull) bits.push(`${duration(live.minutesToFull * 60)} to go`);
     note = bits.join(', ');
-    noteColor = 'var(--blue)';
+    noteColor = fast ? 'var(--lime)' : 'var(--blue)';
   } else if (v.activity === 'driving') {
     note = live?.speedMph ? `Driving, ${fmt.speed(live.speedMph)} ${fmt.speedU}` : 'Driving';
     noteColor = 'var(--lime)';
@@ -172,29 +198,35 @@ function Hero({ v, lastSeen }: { v: Vehicle; lastSeen: { pct: number; at: Date }
     const since = toDate(v.activitySince);
     note = since ? `Parked since ${dayKey(since, tz) === dayKey(new Date(), tz) ? clock(since, tz) : dateShort(since, tz)}` : 'Parked';
   }
-  const barColor = charging ? 'var(--blue)' : low ? 'var(--amber)' : 'var(--lime)';
+  const barColor = charging && !fast ? '#6FB1FF' : low ? '#FFB454' : '#C8F135';
 
   return (
-    <div className="col" style={{ gap: 10 }}>
+    <div className="hero-stage depth">
       <StatusLine v={v} />
+      {/* The pack drawn along the car's floor is the battery bar: level, and a tick at the charge limit. */}
+      <CarArt
+        {...car}
+        mode={mode}
+        dc={fast}
+        battery={pct}
+        limit={limitPct}
+        batteryColor={hasLive ? barColor : '#3A3F46'}
+        label={`${v.name}. ${pct !== null ? `Battery ${pct} percent${limitPct ? `, charge limit ${limitPct} percent` : ''}` : 'Battery level unknown'}`}
+      />
       <div className="between baseline clear-rail">
-        <h1 className="n hero-pct" style={{ fontSize: 96, lineHeight: 0.9, letterSpacing: '-0.04em', opacity: hasLive ? 1 : 0.6 }}>
+        <h1 className="n hero-pct" style={{ opacity: hasLive ? 1 : 0.6 }}>
           <span className="sr-only">Battery </span>
-          {pct ?? '--'}
-          <span style={{ fontSize: 36, color: 'var(--muted)', letterSpacing: 0 }}>%</span>
+          {pct !== null ? <Count value={pct} id={`pct-${v.vin}`} /> : '--'}
+          <span className="u">%</span>
         </h1>
         {hasLive && live?.ratedRangeMi !== undefined && (
           <div style={{ textAlign: 'right' }}>
             <div className="n" style={{ fontSize: 28 }}>
-              {fmt.dist(live.ratedRangeMi)} {fmt.dU}
+              <Count value={fmt.conv(live.ratedRangeMi)} id={`range-${v.vin}`} /> {fmt.dU}
             </div>
             <div className="sub">rated range</div>
           </div>
         )}
-      </div>
-      <div className="battbar" role="img" aria-label={pct !== null ? `Battery ${pct} percent${limitPct ? `, charge limit ${limitPct} percent` : ''}` : 'Battery level unknown'}>
-        <div className="fill" style={{ width: `${Math.min(100, Math.max(0, pct ?? 0))}%`, background: hasLive ? barColor : 'var(--bar)' }} />
-        {limitPct !== undefined && <div className="tick" style={{ left: limitPct >= 100 ? 'calc(100% - 2px)' : `${limitPct}%` }} />}
       </div>
       <div className="between sub">
         <span style={{ color: noteColor }}>{note}</span>
@@ -206,31 +238,62 @@ function Hero({ v, lastSeen }: { v: Vehicle; lastSeen: { pct: number; at: Date }
 
 function StatusChips({ v }: { v: Vehicle }) {
   const live = v.live;
+  const [group, setGroup] = useState<ControlGroup | null>(null);
+  // The sheet and everything it needs loads the first time a chip is tapped.
+  const [used, setUsed] = useState(false);
   if (!live) return null;
   const charging = live.chargingState === 'Charging';
   const plugged = live.pluggedIn ?? (live.chargingState !== undefined ? live.chargingState !== 'Disconnected' : undefined);
   const open = [live.doorsOpen && 'Door', live.windowsOpen && 'Window', live.trunkOpen && 'Trunk'].filter(Boolean) as string[];
+  // Each chip is the state and the way to change it. Sold and history-only cars never get here; an unlinked one stays read-only.
+  const can = canCommand(v);
+  const tap = (g: ControlGroup) =>
+    can
+      ? () => {
+          setUsed(true);
+          setGroup(g);
+        }
+      : undefined;
   return (
     <>
-      <div className="grid4" role="list" aria-label="Status">
+      <div className={`grid4 g-controls${can ? ' can' : ''}`} role="list" aria-label={can ? 'Status and controls' : 'Status'}>
         <div role="listitem">
-          {live.locked === undefined ? <Chip icon="lock" label="Lock unknown" tone="off" /> : live.locked ? <Chip icon="lock" label="Locked" /> : <Chip icon="unlock" label="Unlocked" tone="warn" />}
+          {live.locked === undefined ? (
+            <Chip icon="lock" label="Lock unknown" tone="off" onClick={tap('lock')} hint="Lock" />
+          ) : live.locked ? (
+            <Chip icon="lock" label="Locked" onClick={tap('lock')} hint="Lock" />
+          ) : (
+            <Chip icon="unlock" label="Unlocked" tone="warn" onClick={tap('lock')} hint="Lock" />
+          )}
         </div>
         <div role="listitem">
-          <Chip icon="climate" label={live.isClimateOn ? 'Climate on' : 'Climate off'} tone={live.isClimateOn ? 'on' : 'off'} />
+          <Chip icon="climate" label={live.isClimateOn ? 'Climate on' : 'Climate off'} tone={live.isClimateOn ? 'on' : 'off'} onClick={tap('climate')} hint="Climate controls" />
         </div>
         <div role="listitem">
-          <Chip icon="sentry" label={live.sentryMode ? 'Sentry on' : 'Sentry off'} tone={live.sentryMode ? 'on' : 'off'} />
+          <Chip icon="sentry" label={live.sentryMode ? 'Sentry on' : 'Sentry off'} tone={live.sentryMode ? 'on' : 'off'} onClick={tap('sentry')} hint="Turn Sentry Mode on or off" />
         </div>
         <div role="listitem">
-          <Chip icon="plug" label={charging ? 'Charging' : plugged ? 'Plugged in' : 'Unplugged'} tone={charging ? 'charge' : plugged ? 'on' : 'off'} />
+          <Chip icon="plug" label={charging ? 'Charging' : plugged ? 'Plugged in' : 'Unplugged'} tone={charging ? (isFast(v) ? 'fast' : 'charge') : plugged ? 'on' : 'off'} onClick={tap('charging')} hint="Charging controls" />
         </div>
+        {can && (
+          <div role="listitem">
+            <button type="button" className="act off tap more" onClick={tap('more')} aria-label="More controls: lights, horn and windows" aria-haspopup="dialog">
+              <Icon name="dots" />
+              More
+            </button>
+          </div>
+        )}
       </div>
       {open.length > 0 && (
         <div className="banner" role="status">
           <Icon name="door" />
           {open.join(', ').replace(/, ([^,]*)$/, ' and $1')} open
         </div>
+      )}
+      {used && (
+        <Suspense fallback={null}>
+          <Controls v={v} group={group} onClose={() => setGroup(null)} />
+        </Suspense>
       )}
     </>
   );
@@ -353,7 +416,7 @@ function LiveVehicle({ v }: { v: Vehicle }) {
   // The wrappers are `display: contents` on a phone, so the page stays one column there.
   return (
     <div className={spot ? 'g-dash' : 'g-dash nomap'}>
-      <section className="g-hero" aria-label="Battery and status">
+      <section className="g-hero depth" aria-label="Battery and status">
         <Hero v={v} lastSeen={lastSeen} />
         {hasLive ? (
           <>
@@ -406,7 +469,7 @@ function LiveVehicle({ v }: { v: Vehicle }) {
       {spot && (
         <section className="card mapbox g-map" aria-label={`Where ${v.name} is`}>
           <Suspense fallback={<Sk h="100%" r={0} />}>
-            <CarMap lat={spot.lat} lng={spot.lng} color={v.activity === 'charging' ? '#6FB1FF' : '#C8F135'} label={`Map showing where ${v.name} is`} />
+            <CarMap lat={spot.lat} lng={spot.lng} color={v.activity === 'charging' && !isFast(v) ? '#6FB1FF' : '#C8F135'} label={`Map showing where ${v.name} is`} />
           </Suspense>
           <div className="g-map-tag glass">
             <span className="k" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -429,6 +492,7 @@ function LiveVehicle({ v }: { v: Vehicle }) {
 
 function SoldVehicle({ v }: { v: Vehicle }) {
   const { fmt, tz } = useData();
+  const car = useCarLook(v);
   const lastDrive = useCollection<Drive>(`vehicles/${v.vin}/drives`, LAST, 'last');
   const lastCharge = useCollection<Charge>(`vehicles/${v.vin}/charges`, LAST, 'last');
   const t = v.totals ?? {};
@@ -444,8 +508,9 @@ function SoldVehicle({ v }: { v: Vehicle }) {
   const lastMonth = last ? monthLabel(monthKey(last, tz)) : null;
   return (
     <div className="g-dash sold">
-      <div className="col g-intro" style={{ gap: 10 }}>
+      <div className="col g-intro depth" style={{ gap: 10 }}>
         <StatusLine v={v} />
+        <CarArt {...car} mode="muted" label={`${v.name}, ${modelLine(v)}`} />
         <h1 className="h1" style={{ fontSize: 34 }}>
           {v.name}
         </h1>
@@ -535,8 +600,8 @@ function GarageSkeleton() {
         </div>
       </div>
       <Sk w={120} h={12} />
-      <Sk w={190} h={88} r={14} />
-      <Sk h={10} r={5} />
+      <Sk h={132} r={14} />
+      <Sk w={190} h={72} r={14} />
       <div className="grid4">
         {[0, 1, 2, 3].map((i) => (
           <Sk key={i} h={64} r={14} />

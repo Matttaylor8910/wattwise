@@ -637,3 +637,167 @@ a.story-link {
     display: none;
   }
 }
+
+/* Setup: change markers on timelines, and the comparison panel */
+.cols > button > .mk {
+  position: absolute;
+  top: -1px;
+  left: 50%;
+  margin-left: -3px;
+}
+.mk {
+  width: 0;
+  height: 0;
+  border: 3px solid transparent;
+  border-top: 5px solid var(--muted);
+  border-bottom: 0;
+}
+.legend .mk {
+  display: inline-block;
+}
+.setup-cmp {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+.setup-acc {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--ground);
+  border: 1px solid var(--line);
+}
+.setup-acc .t {
+  font-size: 15px;
+  font-weight: 600;
+}
+.setup-pair {
+  display: grid;
+  grid-template-columns: 58px 1fr 38px;
+  align-items: center;
+  gap: 8px 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.setup-pair .n {
+  color: var(--text);
+  text-align: right;
+  font-size: 14px;
+}
+.setup-pair .track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+.setup-pair .track i {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  transform-origin: left;
+  animation: growx 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.setup-wheel {
+  grid-template-columns: minmax(96px, 38%) 1fr 44px;
+}
+.setup-periods summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  cursor: pointer;
+  list-style: none;
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+}
+.setup-periods summary::-webkit-details-marker {
+  display: none;
+}
+.setup-periods[open] summary svg {
+  transform: rotate(180deg);
+}
+.setup-periods table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.setup-periods th,
+.setup-periods td {
+  padding: 8px 0 8px 10px;
+  text-align: right;
+  font-weight: 500;
+  border-top: 1px solid var(--line);
+  vertical-align: top;
+  font-variant-numeric: tabular-nums;
+}
+.setup-periods thead th {
+  font-size: 12px;
+  color: var(--muted);
+  border-top: 0;
+}
+.setup-periods th:first-child {
+  text-align: left;
+  padding-left: 0;
+}
+.setup-periods tbody th .sub {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+}
+.setup-periods tr.thin td,
+.setup-periods tr.thin th {
+  color: var(--muted);
+}
+.ricon.region {
+  font: 600 13px 'Space Grotesk', system-ui, sans-serif;
+  letter-spacing: 0.03em;
+}
+
+/* Car art on the Year in review cover and the hub header */
+.story-car {
+  margin: 6px -6px 2px;
+  max-width: 400px;
+}
+.hub-head {
+  gap: 10px;
+}
+.hub-head .h1 {
+  flex: none;
+}
+.hub-car {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  container-type: inline-size;
+}
+.hub-car .car-thumb {
+  width: min(100%, 88px);
+}
+/* No room beside a long vehicle name: leave the car out rather than squeeze it. */
+@container (max-width: 55px) {
+  .hub-car .car-thumb {
+    display: none;
+  }
+}
+@media (min-width: 700px) {
+  .story-hero {
+    padding-right: min(48%, 460px);
+    min-height: 228px;
+    justify-content: center;
+  }
+  .story-car {
+    position: absolute;
+    right: 20px;
+    top: 50%;
+    width: min(44%, 420px);
+    max-width: none;
+    margin: 0;
+    transform: translateY(-50%);
+  }
+}
+
+.story-hero.depth {
+  background: var(--grain), radial-gradient(120% 90% at 100% 0%, rgba(200, 241, 53, 0.16), transparent 60%), linear-gradient(180deg, #1a1d21, #141619);
+}

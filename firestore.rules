@@ -19,6 +19,41 @@ service cloud.firestore {
     match /vehicles/{vin} {
       allow read: if isMember(); allow write: if false;
       match /{sub}/{id} { allow read: if isMember(); allow write: if false; }
+
+      // Look and setup (docs/SETUP.md): the only vehicle data a member writes.
+      function carExists() { return exists(/databases/$(database)/documents/vehicles/$(vin)); }
+      function isDay(s) { return s is string && s.matches('[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])'); }
+      function validLook(d) {
+        return d.keys().hasAll(['color', 'finish', 'updatedAt']) && d.keys().hasOnly(['color', 'colorName', 'finish', 'updatedAt'])
+          && d.color is string && d.color.matches('#[0-9A-Fa-f]{6}')
+          && d.finish in ['gloss', 'satin']
+          && d.updatedAt is timestamp
+          && (!('colorName' in d) || (d.colorName is string && d.colorName.size() <= 40));
+      }
+      function validFitment(d) {
+        return d.keys().hasAll(['kind', 'name', 'fittedOn', 'createdAt', 'createdBy'])
+          && d.keys().hasOnly(['kind', 'name', 'style', 'fittedOn', 'removedOn', 'note', 'createdAt', 'createdBy'])
+          && d.kind in ['rack', 'tent', 'wheels', 'other']
+          && d.name is string && d.name.size() >= 1 && d.name.size() <= 60
+          && isDay(d.fittedOn)
+          && (!('removedOn' in d) || (isDay(d.removedOn) && d.removedOn >= d.fittedOn))
+          && (!('style' in d) || (d.style is string && d.style.size() <= 24))
+          && (!('note' in d) || (d.note is string && d.note.size() <= 280))
+          && d.createdAt is timestamp
+          && d.createdBy is string && d.createdBy.size() <= 128;
+      }
+      match /prefs/look {
+        allow create, update: if isMember() && carExists() && validLook(request.resource.data);
+        allow delete: if isMember();
+      }
+      match /fitments/{id} {
+        allow create: if isMember() && carExists() && validFitment(request.resource.data) && request.resource.data.createdBy == request.auth.uid;
+        allow update: if isMember() && validFitment(request.resource.data)
+          && request.resource.data.kind == resource.data.kind
+          && request.resource.data.createdBy == resource.data.createdBy
+          && request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if isMember();
+      }
     }
 
     match /places/{id} { allow read, write: if isMember(); }
