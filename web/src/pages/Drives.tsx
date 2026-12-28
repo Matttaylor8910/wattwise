@@ -8,6 +8,7 @@ import { int, placeLine } from '../lib/format';
 import { useCollection, useInView, useMonthly, usePaged } from '../lib/hooks';
 import { HISTORY_ONLY } from '../lib/layout';
 import { gapNote, inYear, slots, sum } from '../lib/stats';
+import DayMap from '../components/DayMap';
 import { addDays, clock, dayFull, dayKey, dayLabel, dayStart, duration, monthKey } from '../lib/time';
 import type { Drive } from '../lib/types';
 import { useData } from '../state/data';
@@ -158,6 +159,7 @@ export default function Drives() {
                         : `${g.drives.length} ${g.drives.length === 1 ? 'drive' : 'drives'}${g.mi > 0 ? `, ${fmt.dist1(g.mi)} ${fmt.dU}` : ''}`}
                   </span>
                 </div>
+                {!partial && <DayMap polylines={g.drives.map((d) => d.polyline).filter((p): p is string => !!p).reverse()} label={`Routes driven ${label === 'Today' || label === 'Yesterday' ? label.toLowerCase() : `on ${dayFull(g.day, true)}`}`} />}
                 {g.drives.map((d) => (
                   <DriveRow key={d.id} d={d} vin={vehicle.vin} />
                 ))}

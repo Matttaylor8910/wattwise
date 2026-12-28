@@ -1802,3 +1802,31 @@ button.act.tap:active {
 button.act.tap.fast:hover {
   color: var(--lime);
 }
+
+/* One day's routes above its drives */
+.daymap {
+  background: var(--surface);
+  padding: 0;
+  height: 132px;
+  margin-bottom: 4px;
+  pointer-events: none;
+}
+.daymap > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.daymap > .live {
+  position: absolute;
+  inset: 0;
+  transition: opacity 0.35s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .daymap > .live {
+    transition: none;
+  }
+}
+.daymap .maplibregl-ctrl-attrib {
+  pointer-events: auto;
+}
