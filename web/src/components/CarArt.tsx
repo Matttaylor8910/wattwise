@@ -3,9 +3,12 @@ import type { Finish, WheelStyle } from '../lib/look';
 import type { Model } from '../lib/types';
 
 /**
- * Side profiles drawn for Wattwise: Cybertruck, Model S, Model 3 and a crossover for everything else.
+ * Side profiles drawn for Wattwise: Cybertruck, Model S, Model 3, Model Y and a crossover for everything else.
  * All face left on a 520 x 200 stage with the ground at y = 172, so the driver's side (and its charge
  * port) is the one shown. Paint, finish, wheels, rack and tent are props; nothing here is an image.
+ *
+ * The S, 3 and Y are laid out from published dimensions (length, wheelbase, overhangs, height, tire size),
+ * each at its own scale so it fills the stage, with the curves checked against side-on photographs.
  */
 
 export type CarMode = 'parked' | 'driving' | 'charging' | 'asleep' | 'muted';
@@ -75,6 +78,12 @@ interface Spec {
   head: string;
   tail: string;
   mirror: string;
+  /** Dark lower trim, clipped to the body. Left out, a generic sill, intake and valance are drawn. */
+  trim?: string;
+  /** Flush door handles. */
+  handles?: string;
+  /** Bright window surround and handles instead of black ones. */
+  chrome?: boolean;
 }
 
 /** A wheel arch: over the top of the circle from its rear point at `y1` to its front point at `y2`. */
@@ -92,7 +101,10 @@ const CT_ARCH = (cx: number, grow = 0): string => {
   return `${cx + 45 + g},147 ${cx + 41 + g * 0.9},${113 - g * 0.5} ${cx + 24 + g * 0.5},${99 - g} ${cx - 24 - g * 0.5},${99 - g} ${cx - 41 - g * 0.9},${113 - g * 0.5} ${cx - 45 - g},147`;
 };
 
-const SPECS: Record<'cybertruck' | 'models' | 'model3' | 'cross', Spec> = {
+/** A full circle as a path, for the arch flares. */
+const ring = (cx: number, cy: number, r: number): string => `M${cx - r},${cy} a${r} ${r} 0 1 0 ${2 * r} 0 a${r} ${r} 0 1 0 ${-2 * r} 0 Z`;
+
+const SPECS: Record<'cybertruck' | 'models' | 'model3' | 'modely' | 'cross', Spec> = {
   cybertruck: {
     body: `M24,89 L188,34.5 L458,71 L458,120 L451,147 L${CT_ARCH(369).split(' ').join(' L')} L${CT_ARCH(90).split(' ').join(' L')} L29,147 L22,120 Z`,
     glass: 'M106,80 L108.5,72.9 L192.3,45.1 L346,65.9 L341,78 Z',
@@ -115,49 +127,86 @@ const SPECS: Record<'cybertruck' | 'models' | 'model3' | 'cross', Spec> = {
     tail: 'M458,72.6 V83',
     mirror: 'M117,79.8 l-8.4,.4 l-1.8,4.8 l8,.4 Z',
   },
-  // Model S: long hood, low roof, a fastback that runs almost to the tail.
+  // Model S, 2021 on: 5021 long on a 2960 wheelbase, 1431 tall (0.0868 units per mm). A long hood, a low roof
+  // that peaks over the front seats and falls in one arc to a short, high tail; slim glass tapering to a point.
   models: {
-    body: `M37,154.6 C27,152.5 22.4,144 22,133 C22.4,125 25,117 32.4,112.1 C60,103.5 106,96 152.2,91.3 C178,76 202,60 226,52.2 C238,49 250,47.8 260.7,47.8 C278,47.9 294,48.8 308.4,50.5 C352,56 396,66.5 430,73.9 C440,74.5 448,75 451.7,75.7 C456,77 458,80.5 458,85.2 C458.6,100 457.4,112 456,120 C454.6,131 451,138.5 445.6,143.4 L431.7,147.7 ${arch(361, 141.5, 34, 151.5, 157.7)} ${arch(104, 141.5, 34, 157.7, 154.6)} Z`,
-    glass: 'M173.9,88.7 C192,75 212,61.5 230,57 C242,53.8 252,52.7 260.7,52.7 C296,53.2 324,56.8 346,63.5 C358,67.5 367,73.5 373.5,80.9 Z',
-    pillars: 'M264,53 h5.6 l.8,32.2 l-6.4,.3 Z M337,61 l3.6,1.1 l-1.2,20.2 l-3.6,.2 Z',
-    fx: 104,
-    rx: 361,
-    cy: 141.5,
-    r: 30.5,
-    rim: 0.7,
+    body: `M32,156 C26.5,155 23,151.5 22.6,146.5 C22.2,139 22,130 22.4,124.5 C22.7,121 23.8,118.6 26.2,117 C44,107 76,97.4 107,89.6 C121,86.2 134,84.4 145.6,83.6 C162,75 186,62 216,52.7 C234,47.4 254,46.5 274,46.6 C302,46.8 334,53.5 373,63.6 C401,71 428,78.5 446,85.5 C450,87.2 453.5,89 456.4,89.6 L457.3,91.6 C456.2,93.6 456.2,97 457,101 C458,112 458.4,122 457.4,131 C456,140 451,148 442,153 L430,154.5 ${arch(362.4, 141.2, 34, 154.5, 157.5)} ${arch(105.4, 141.2, 34, 157.5, 157.5)} Z`,
+    glass: 'M168,89.6 C180,78 196,66.5 214,61.2 C232,56 254,53.6 276,53.6 C302,53.6 330,60 350,66.2 C357,68.4 363,70 367.5,71.4 C362,75.6 352,78.4 340,79.6 C300,83.4 240,87.6 177,91.2 C172,91.4 169,90.8 168,89.6 Z',
+    // B-pillar, quarter glass divider, then the windshield, glass roof and liftback glass seen edge on.
+    pillars:
+      'M262.5,53.8 L272.3,53.9 L267.4,85.9 L257.8,86.5 Z M321.5,58.6 l2.6,.7 l17.5,20 l-3,.3 Z M148,82.4 C162,75 186,62 216,52.7 C234,47.4 254,46.5 274,46.6 C302,46.8 334,53.5 373,63.6 C394,69.2 414,74.8 430,79.8 L427,81 C412,77 394,71.6 372.4,65.9 C334,56 302,49.2 274,49 C254,48.9 235,49.8 217,55 C188,64 165,76.4 150.5,84 Z',
+    fx: 105.4,
+    rx: 362.4,
+    cy: 141.2,
+    r: 30.8,
+    rim: 0.78,
     arch: 34,
-    sill: 157.7,
-    batt: [148, 318, 144.5],
-    port: [434, 78.5],
-    rail: [220, 49, 312, 47.6],
+    sill: 157.5,
+    batt: [152, 316, 144.5],
+    port: [410, 98.4],
+    rail: [236, 46, 312, 47.2],
     tentLen: 130,
-    crease: 'M58,107.5 C150,97.5 330,92 450,94',
-    seams: 'M165,90.5 C161,112 163,140 168,157 M267.5,86 C265.5,112 266.5,140 268.5,157 M350,79.5 C354,96 348,116 330,124.5 M240,97.5 h13 M320,94.5 h13',
-    head: 'M28.5,116.4 C39,110.6 51,107 64,105 C58,109 45,113.6 29.6,118.4 Z',
-    tail: 'M457.6,86 C452,80.4 442,78 430,77 C439,80 449,84.6 457.2,90.6 Z',
-    mirror: 'M176,88.4 c-6,-4.2 -14,-3.4 -15.5,1.2 c3.5,2.6 10.5,2.6 15.5,-1.2 Z',
+    crease: 'M84,104.2 C170,100.5 290,93.5 400,94.4',
+    seams: 'M165.5,92 C162.5,104 162.5,130 165,151 M260,86.5 C259,108 258.5,135 259.5,151.5 M341.5,79.5 C340,100 328,124 312,140 C308,144 305,148 304,151.5 M165,151 L304,151.5',
+    handles: 'M232.8,99.4 L249.7,97 M321,94.6 L340.5,92.2',
+    head: 'M33,116.6 C46,110.5 62,106.6 79,104.8 C72,110.4 56,115.6 40,118.2 C36.5,118.7 34,118 33,116.6 Z',
+    tail: 'M403,96.6 C420,96 440,97 456.5,98.6 L457.1,105.6 C440,105.6 420,102.6 403,96.6 Z',
+    mirror: 'M204.5,89.6 C206,85.4 203.5,81 196.5,80.2 C189.5,79.6 183.5,82.4 182,86.6 C181.4,88.6 182.4,90 184.4,90.4 Z M135,106.4 L149.5,105.4 L141.5,110.6 Z',
+    trim: 'M0,153.6 H480 V200 H0 Z M18,143 C32,146 48,148.5 66,149.5 V200 H18 Z M462,139 C448,143.5 428,146 400,146.5 V200 H462 Z',
   },
-  // Model 3: short nose, the windshield starting over the front wheel, a tall cabin and a high, short tail.
+  // Model 3, 2017 to 2023: 4694 long on a 2875 wheelbase, 1443 tall (0.0929 units per mm). A stub nose with no grille,
+  // the windshield starting over the front wheel, a roof that peaks behind the B-pillar and a short deck with a lip.
   model3: {
-    body: `M36.5,154.5 C27,152.5 22.4,143 22,132 C22.3,124 24,114 30.5,109 C46,101 90,90.5 135.7,83.3 C160,69 186,50 211.4,42.6 C226,39 240,38.6 253,38.9 C272,39.2 292,40 308.4,41.7 C345,46 384,60 410,68.5 C424,69.5 440,70 450.7,71.3 C455,72 458,75.5 458,79.6 C458.5,95 457.5,108 456.3,116.6 C455,128 452,136 447,141.5 L433.2,147 ${arch(365.4, 141.1, 34, 151, 156.3)} ${arch(99.7, 141.1, 34, 156.3, 154)} Z`,
-    glass: 'M158.8,81 C176,66 196,52 214,47.5 C230,44.5 242,44 253,44 C290,44.5 318,49 340,58 C352,63 362,68 369.4,72.7 Z',
-    pillars: 'M256,44.2 h5.6 l.8,32.6 l-6.4,.3 Z M338.4,57.6 l3.6,1.5 l-1.2,15 l-3.6,.2 Z',
-    fx: 99.7,
-    rx: 365.4,
-    cy: 141.1,
+    body: `M31,154.5 C26,153.5 22.6,150 22.4,145 C22.2,138 22,128 22.6,121 C23,117 24.6,113.9 28,111.7 C42,103.6 70,96.5 107,86.6 C118,83.6 127,82 134,80.5 C150,71 174,58 204,50 C226,44.2 256,38.6 288,38.4 C318,38.2 348,43 373,50.3 C393,57.5 411,66 425,71.5 C434,74.8 443,77.4 452.6,76.6 L453.2,78.8 C451.2,80.4 450.2,82 450.6,85 C452.5,92 455,104 457.2,114 C458.4,119 458.4,126 457,131 C455,139 450,146 441,151.5 L430,153 ${arch(367.1, 141, 34.3, 153, 156)} ${arch(100.1, 141, 34.3, 156, 156)} Z`,
+    glass: 'M159,87.6 C170,76 186,63 204,57 C222,51.2 246,47.6 270,47.4 C298,47.2 326,51 348,57.5 C362,61.5 374,65 384,67.2 C381,71.5 370,75.5 354,77 C320,79.5 250,84.5 168,89.2 C163,89.4 160,88.8 159,87.6 Z',
+    pillars:
+      'M268,47 L276.6,47.2 L272.2,83.4 L257.4,84.6 Z M343.6,55.8 L346.4,56.7 L344,77.6 L341.2,77.9 Z M134,80.5 C150,71 174,58 204,50 C226,44.2 256,38.6 288,38.4 C318,38.2 348,43 373,50.3 C393,57.5 411,66 425,71.5 L422,72.6 C409,67.6 392,59.6 372,53 C348,45.6 318,40.9 288,41 C257,41.2 227,46.6 205.5,52.4 C176,60.5 152,73 137,81.6 Z',
+    fx: 100.1,
+    rx: 367.1,
+    cy: 141,
     r: 31,
-    rim: 0.68,
-    arch: 34,
-    sill: 156.3,
-    batt: [144, 322, 143.5],
-    port: [428, 74.6],
-    rail: [214, 40.2, 306, 39.4],
+    rim: 0.72,
+    arch: 34.3,
+    sill: 156,
+    batt: [146, 321, 142.5],
+    port: [418, 86],
+    rail: [236, 39.4, 314, 37.4],
     tentLen: 130,
-    crease: 'M60,101 C150,90 330,85.5 450,90',
-    seams: 'M153,82 C149.5,106 151.5,138 156,155.5 M259.5,77.5 C257.5,106 258.5,138 260.5,155.5 M345,74 C349,90 345,112 329,124 M233,89.5 h13 M316,87 h13',
-    head: 'M28,112.6 C38,106.6 50,102.6 62,100.4 C57,104.5 45,109.4 29.2,114.6 Z',
-    tail: 'M457.8,80.5 C452,75.4 442,73.6 428,73 C438,75.8 449,80.4 457.4,85.6 Z',
-    mirror: 'M161,80.7 c-6,-4.2 -14,-3.4 -15.5,1.2 c3.5,2.6 10.5,2.6 15.5,-1.2 Z',
+    crease: 'M84,97.5 C170,100 300,95 404,84.5',
+    seams: 'M150.5,90 C149.5,106 151,128 155,148.5 M260.5,84.5 C259,105 258,130 257.5,148 M155,148.5 L300,147.6 C322,145 340,124 352,100 C356,92 358.5,84 355,77.5',
+    handles: 'M232,97.6 L251,95.6 M325,92.6 L344,90.6',
+    chrome: true,
+    head: 'M33,113.2 C45,107 62,101 80,97.2 C74,103.5 58,110.5 40,114.6 C37,115.3 34,114.6 33,113.2 Z',
+    tail: 'M406,83.4 C420,82.2 436,82.4 450.3,84 L453.3,99 C440,97.5 424,92 406,83.4 Z',
+    mirror: 'M190.5,87.4 C192,83 189.5,78.4 182.5,77.4 C175.5,76.6 169.5,79.6 168,84 C167.4,86 168.4,87.6 170.4,88 Z M131,105.4 L146.5,104.2 L138.2,109.2 Z',
+    trim: 'M0,152.6 H480 V200 H0 Z M18,141 C30,143.5 44,146 62,147.5 V200 H18 Z M462,143 C448,146.5 430,148 404,148.5 V200 H462 Z',
+  },
+  // Model Y, 2020 to 2024: 4751 long on a 2890 wheelbase, 1624 tall (0.0905 units per mm, a touch smaller so a tent
+  // still fits the stage). The 3's face and arch on a much deeper body: high beltline, black flares and rocker,
+  // more air over the tires, and a hatch that ends in a lip above a tall tail.
+  modely: {
+    body: `M34,153 C29,152 26,148.5 25.6,144 C25.2,134 25,118 25.4,109.5 C25.6,106 26.6,103.6 29,101.6 C44,90.5 74,79 107,70.4 C117,67.8 126,66.4 133.5,65.4 C150,56 170,43.5 194,35.4 C214,28.6 238,25 262,24.9 C290,24.8 318,29 344,35.4 C372,42.5 402,52.5 428,57 C436,58.3 443,59.4 449.4,60 C450.4,60.2 450.4,61.5 449.4,61.8 C446,62.8 444.5,64.2 444.6,66.5 C446,76 450,90 452.6,100 C454.6,108 455.2,118 454.8,128 C454.4,138 450,146 442,150.5 L432,152 ${arch(365.7, 140.2, 38.5, 152, 154.5)} ${arch(104.1, 140.2, 38.5, 154.5, 153)} Z`,
+    glass: 'M156.5,70.6 C166,61 180,50 196,44.4 C214,38 236,33.6 262,33.4 C292,33.2 322,38 348,44.4 C360,47.4 371,50.2 380,52.4 C376,57.5 364,62.5 348,65 C320,67.6 240,70.8 166,72.8 C161,73 157.5,72.2 156.5,70.6 Z',
+    pillars:
+      'M266.5,33.4 L276,33.6 L268.5,69 L259.5,69.4 Z M339.6,41 l2.8,.7 l.2,23.6 l-2.8,.3 Z M136,64 C150,56 170,43.5 194,35.4 C214,28.6 238,25 262,24.9 C290,24.8 318,29 344,35.4 C366,41 390,48.6 410,53.4 L407.5,54.9 C389,50.6 366,43.4 343.4,37.7 C318,31.4 290,27.2 262,27.3 C238,27.4 215,30.9 195,37.6 C171,45.8 152,57.2 138.5,65.4 Z',
+    fx: 104.1,
+    rx: 365.7,
+    cy: 140.2,
+    r: 31.8,
+    rim: 0.72,
+    arch: 38.5,
+    sill: 154.5,
+    batt: [152, 318, 135.5],
+    port: [412, 73.6],
+    rail: [230, 24.6, 318, 27.2],
+    tentLen: 134,
+    crease: 'M78,87 C150,86 300,80 400,71.5',
+    seams: 'M153,73 C149.5,88 150,120 155.5,146.5 M263.5,70 C262,95 258.5,125 256,147 M348,65.5 C353,68 356,70 355.6,74 C355,86 352,96 344,104 C334,114 327,126 325,146',
+    handles: 'M234,84.4 L253.3,82.4 M324.8,79.5 L344,77.5',
+    head: 'M35.5,99.6 C45,93.5 58,88.6 74,85.4 C69,91.4 56,97.2 42,101 C39,101.7 36.5,101 35.5,99.6 Z',
+    tail: 'M402,70.6 C416,69.8 432,71 446,73.4 L448.7,86 C436,85 420,79.6 402,70.6 Z',
+    mirror: 'M185.5,73.6 C187,69 184.5,64 178,63.2 C172.5,62.6 168.8,65.6 168.6,70 C168.6,72.4 170,73.8 172,74 Z M132.5,92.6 L146,91.6 L138.5,97 Z',
+    trim: `M0,147.5 H480 V200 H0 Z M18,134 C34,137.5 50,141 68,147.5 H18 Z M462,127 C448,131 434,137 410,147.5 H462 Z ${ring(104.1, 140.2, 43)} ${ring(365.7, 140.2, 43)}`,
   },
   // Everything else: a crossover, tall and hatchbacked.
   cross: {
@@ -183,7 +232,7 @@ const SPECS: Record<'cybertruck' | 'models' | 'model3' | 'cross', Spec> = {
   },
 };
 
-const specOf = (model: Model | undefined): Spec => (model === 'cybertruck' ? SPECS.cybertruck : model === 'models' ? SPECS.models : model === 'model3' ? SPECS.model3 : SPECS.cross);
+const specOf = (model: Model | undefined): Spec => (model === 'cybertruck' || model === 'models' || model === 'model3' || model === 'modely' ? SPECS[model] : SPECS.cross);
 
 /* ---------- Wheels ---------- */
 
@@ -363,6 +412,17 @@ export default function CarArt({ model, color, finish, wheels = 'stock', rack, t
           <stop offset=".55" stopColor="#11151a" />
           <stop offset="1" stopColor="#090b0e" />
         </linearGradient>
+        {/* Lamps: bright at the corner of the car, fading along the fender. */}
+        <linearGradient id={`${id}h`}>
+          <stop offset="0" stopColor="#f4f8fc" />
+          <stop offset=".45" stopColor="#c3ccd6" />
+          <stop offset="1" stopColor="#4d545d" />
+        </linearGradient>
+        <linearGradient id={`${id}t`}>
+          <stop offset="0" stopColor="#4a100d" />
+          <stop offset=".6" stopColor="#c42f23" />
+          <stop offset="1" stopColor="#ff4d3d" />
+        </linearGradient>
         <radialGradient id={`${id}f`} cx=".5" cy=".5" r=".5">
           <stop offset="0" stopColor={glow ?? '#000'} stopOpacity={glow ? 0.34 : 0.7} />
           <stop offset=".6" stopColor={glow ?? '#000'} stopOpacity={glow ? 0.1 : 0.34} />
@@ -418,15 +478,16 @@ export default function CarArt({ model, color, finish, wheels = 'stock', rack, t
               <circle cx={s.fx} cy={s.cy} r={s.arch + 1.6} fill="none" stroke="#000" strokeOpacity=".3" strokeWidth="2.6" />
               <circle cx={s.rx} cy={s.cy} r={s.arch + 1.6} fill="none" stroke="#000" strokeOpacity=".3" strokeWidth="2.6" />
               {/* Dark lower trim: sill, front intake and rear valance. */}
-              <path d={`M0,${s.sill - 4.5} H480 V200 H0 Z M18,${s.sill - 14} C36,${s.sill - 12} 52,${s.sill - 11} 70,${s.sill - 10.5} V200 H18 Z M462,${s.sill - 24} C446,${s.sill - 18} 428,${s.sill - 16} 400,${s.sill - 15} V200 H462 Z`} fill="#0b0c0e" opacity=".82" />
+              <path d={s.trim ?? `M0,${s.sill - 4.5} H480 V200 H0 Z M18,${s.sill - 14} C36,${s.sill - 12} 52,${s.sill - 11} 70,${s.sill - 10.5} V200 H18 Z M462,${s.sill - 24} C446,${s.sill - 18} 428,${s.sill - 16} 400,${s.sill - 15} V200 H462 Z`} fill="#0b0c0e" opacity=".82" />
             </>
           )}
         </g>
 
         {!thumb && <path d={s.seams} fill="none" stroke="#000" strokeOpacity={truck ? 0.34 : 0.28} strokeWidth=".9" strokeLinecap="round" />}
+        {!thumb && s.handles && <path d={s.handles} fill="none" stroke={s.chrome ? '#d3d8de' : '#0a0b0d'} strokeOpacity={s.chrome ? 0.9 : 0.6} strokeWidth="1.5" strokeLinecap="round" />}
 
         <path d={s.glass} fill={`url(#${id}g)`} stroke="#07080a" strokeWidth={truck ? 2 : 1.6} strokeLinejoin="round" />
-        {!thumb && <path d={s.glass} fill="none" stroke="rgba(255,255,255,.16)" strokeWidth=".7" transform="translate(0,.9)" />}
+        {!thumb && <path d={s.glass} fill="none" stroke={s.chrome ? 'rgba(214,219,225,.8)' : 'rgba(255,255,255,.16)'} strokeWidth=".7" transform={s.chrome ? undefined : 'translate(0,.9)'} />}
         <path d={s.pillars} fill="#07080a" />
         {!thumb && <path d={s.mirror} fill="#0c0d0f" stroke="rgba(255,255,255,.2)" strokeWidth=".6" />}
 
@@ -451,8 +512,8 @@ export default function CarArt({ model, color, finish, wheels = 'stock', rack, t
           </>
         ) : (
           <>
-            <path d={s.head} fill="#e6ecf3" stroke="#07080a" strokeOpacity=".5" strokeWidth=".6" />
-            <path d={s.tail} fill="#e5392b" stroke="#07080a" strokeOpacity=".4" strokeWidth=".6" />
+            <path d={s.head} fill={`url(#${id}h)`} stroke="#07080a" strokeOpacity=".5" strokeWidth=".6" />
+            <path d={s.tail} fill={`url(#${id}t)`} stroke="#07080a" strokeOpacity=".4" strokeWidth=".6" />
           </>
         )}
 
