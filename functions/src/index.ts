@@ -340,3 +340,8 @@ export const hourly = onSchedule(
     await meter.flush(db(), Date.now(), tz, true).catch(() => undefined);
   },
 );
+
+// ---------------------------------------------------------------------- MCP
+
+/** The read-only MCP server and its OAuth routes (src/mcp, docs/ARCHITECTURE.md "MCP server"). */
+export { mcp } from './mcp/index';

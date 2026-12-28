@@ -85,6 +85,7 @@ In-app history of what was sent. `{ type, title, body, url, vin?, sentAt: Timest
 - `private/teslaAuth` `{ accessToken, refreshToken, expiresAt: Timestamp, scopes: string[], linkedByUid, linkedAt }`
 - `private/oauthState_{state}` `{ uid, createdAt, redirectUri }`
 - `private/poll_{vin}` poller state machine, shape owned by functions.
+- `private/mcp/clients/{clientId}`, `private/mcp/codes/{sha256}`, `private/mcp/tokens/{sha256}` OAuth records of the MCP server (see "MCP server").
 
 ### `vehicles/{vin}` (member-readable)
 ```ts
@@ -206,6 +207,69 @@ Every callable except `claimAccess` rejects non-members with `permission-denied`
 Allowed redirect URIs: `https://wattwise-tesla-4821.web.app/auth/tesla/callback` and
 `http://localhost:5173/auth/tesla/callback`.
 
+## MCP server
+
+A read-only [Model Context Protocol](https://modelcontextprotocol.io) server, so a household member can add
+Wattwise to Claude (or any MCP client) as a custom connector and ask about vehicles, drives, charging and trips.
+Code: `functions/src/mcp/`. One v2 `onRequest` function, `mcp`, public invoker, no secrets.
+
+| Path (on the site origin, via Hosting rewrites) | What |
+|---|---|
+| `POST /api/mcp` | The endpoint: Streamable HTTP, stateless, JSON-RPC 2.0 (single message or a batch of up to 20). `GET` and `DELETE` answer 405. |
+| `GET /.well-known/oauth-protected-resource[/api/mcp]` | RFC 9728 metadata. A request without a valid token gets 401 with `WWW-Authenticate: Bearer resource_metadata=...` pointing here. |
+| `GET /.well-known/oauth-authorization-server` | RFC 8414 metadata. |
+| `POST /api/mcp/oauth/register` | Dynamic client registration (RFC 7591). Public clients only; redirect URIs must be https, or http on loopback. |
+| `GET /api/mcp/oauth/authorize` | The consent page (server-rendered HTML). |
+| `POST /api/mcp/oauth/authorize` | The decision posted by the consent page. |
+| `POST /api/mcp/oauth/who` | Used by the consent page: is the signed-in person a household member. |
+| `POST /api/mcp/oauth/token` | `authorization_code` (PKCE S256 required) and `refresh_token` grants. |
+| `POST /api/mcp/oauth/revoke` | RFC 7009. Revoking either token ends the whole connection. |
+
+**Authorization.** The consent page signs the person in with Firebase phone auth (invisible reCAPTCHA, US numbers),
+the same account as the app, and posts the ID token with the decision. The server verifies the ID token (including
+revocation), checks the uid against `config/access`, and only then issues a code. A signed-in non-member is refused
+and nothing is issued. The only scope is `read`. Membership is checked again when the code is exchanged, on every
+refresh, and on every request (cached for one minute), so removing someone from `memberUids` cuts their clients off.
+
+**Tokens.** Random 256-bit strings. Only their SHA-256 is stored, as the document id; a code or token never
+appears in Firestore or in logs. Codes last 10 minutes and are single use (read and deleted in one transaction).
+Access tokens last 1 hour. Refresh tokens last 30 days and rotate on every use; the old one keeps working for
+2 minutes (retries, two tabs), and if it is offered after that while its record still exists, every token of that
+connection is revoked. Expired records are swept from the token endpoint now and then; a registered client that
+never completed a connection is removed after 7 days.
+
+**Storage** (server only; `firestore.rules` denies `private/**` to every client):
+- `private/mcp/clients/{clientId}` `{ clientName, redirectUris: string[], createdAtMillis, sweepAtMillis }`
+- `private/mcp/codes/{sha256(code)}` `{ clientId, redirectUri, codeChallenge, uid, scope, resource, expiresAtMillis }`
+- `private/mcp/tokens/{sha256(token)}` `{ kind: 'access' | 'refresh', clientId, uid, scope, familyId, createdAtMillis, expiresAtMillis, rotatedAtMillis? }`
+
+**Tools.** All read stored documents only: no Tesla request, no wake, no command, no write. Results use miles,
+kWh, kW, USD, degrees Fahrenheit and local time in `config/app.timezone`; absent values are left out; a VIN is
+only ever shown as its last 4 characters. A vehicle argument is a name or the last 4 of the VIN, case-insensitive;
+a name shared by two vehicles is an error that lists the choices. Lists page with an opaque `nextCursor`.
+Filters other than the date range run in memory, so no composite index is needed.
+
+| Tool | Reads | Returns |
+|---|---|---|
+| `list_vehicles` | `vehicles` | Name, model, year, current / sold / history-only, totals, first and last day, last 4 of the VIN |
+| `get_vehicle_status` | `vehicles/{vin}.live`, `places` | The last stored reading and how old it is. Never contacts the car |
+| `list_drives` | `drives` | Date range, minimum distance, order, limit (20, max 100), cursor |
+| `get_drive` | `drives/{id}` | One drive in full; optional route as at most 500 simplified points; optional speed and battery curve |
+| `list_charges` | `charges` | Date range, AC or DC, place, minimum kWh, order, limit, cursor; cost and its source |
+| `get_charge` | `charges/{id}` | One session in full; optional power and battery curve |
+| `list_trips` | `stats/trips` | Date range, region, minimum distance, limit, cursor |
+| `get_trip` | `stats/trips`, `drives`, `charges` | One trip with the drives and charges inside it |
+| `get_stats` | `stats/lifetime`, `stats/year_{YYYY}` | Chosen sections: totals, efficiency, battery, charging, parked_loss, records, regions, milestones, patterns |
+| `monthly_summary` | `monthly` | Up to 60 months of miles, drives, kWh, cost and the AC / DC split, with a total |
+| `whoami` | `users/{uid}`, `vehicles` | Role, connected app, access, timezone |
+
+A charge with `source: 'tesla'` is returned with `rebuiltFromBill: true` and without battery, range or power fields.
+Estimated routes (`routeBundles/{YYYY-MM}_est`) are not exposed. Logs carry the tool name, the caller's role and
+timing only: never arguments, results, tokens or coordinates.
+
+The service worker must leave `/api/` navigations to the network (the consent page is a same-origin page that is
+not part of the app shell).
+
 ## Tesla
 
 Fleet API, North America: `https://fleet-api.prd.na.vn.cloud.tesla.com`.
@@ -222,3 +286,22 @@ Dark instrument-cluster look. Tokens: ground `#0C0D0F`, surface `#16181B`, line 
 text `#F3F1EA`, muted `#A3A8B0`, accent lime `#C8F135` (driving, healthy), blue `#6FB1FF` (charging),
 amber `#FFB454` (warnings). Space Grotesk for numerals and headings, Inter for text, tabular numerals.
 Design mockups: the six `*.dc.html` files in the design folder named in each builder's brief.
+
+### Layouts
+
+One codebase, three widths. The breakpoints live in `web/src/lib/layout.ts` and at the foot of `web/src/styles.css`.
+
+- **Phone, under 700 px.** The original single column with the bottom tab bar. The wider layouts add wrapper
+  elements (`.g-dash`, `.ins`, `.hubgrid`, `.mappanel`, `.narrowcol`) that are `display: contents` here, so they change nothing.
+- **Tablet, 700 to 1023 px.** Tab bar stays (full width, opaque, tabs centered). Garage becomes a two-column
+  dashboard, Insights panels pair up (`.ins`: a panel left alone takes the row), row lists read two across
+  (`.rows2`), and list and detail pages are held to 720 px.
+- **Desktop, 1024 px and up.** `components/Sidebar.tsx` replaces the tab bar (destinations, vehicle, Settings).
+  Drives and Charging are master-detail (`components/Split.tsx`): `/drives` and `/drives/:vin/:id` are a parent
+  and child route, so the list stays mounted on the left while the detail page renders on the right; below
+  1024 px the same routes are full pages. The map fills the window with its filters in a side panel.
+- Charts measure their own width and grow in height with it, up to twice the designed height (`chartHeight`),
+  only from 700 px up.
+- `vehicles/{vin}.historyOnly: true` marks a car known only from Tesla's bills. Screens show
+  "Only Supercharger sessions are known for this car" where a section has nothing, instead of zeros.
+

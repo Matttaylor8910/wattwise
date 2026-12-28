@@ -86,7 +86,7 @@ self.addEventListener('fetch', (event) => {
 
   // Everything else off-origin (Firestore, Functions, Auth, reCAPTCHA) goes straight to the network, never cached.
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/.well-known/') || url.pathname.startsWith('/__/') || url.pathname === '/sw.js') return;
+  if (url.pathname.startsWith('/.well-known/') || url.pathname.startsWith('/api/') || url.pathname.startsWith('/__/') || url.pathname === '/sw.js') return;
 
   if (request.mode === 'navigate') {
     event.respondWith(appShell(request));

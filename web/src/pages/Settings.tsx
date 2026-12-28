@@ -59,6 +59,25 @@ function Install() {
   );
 }
 
+const MCP_URL = 'https://wattwise-tesla-4821.web.app/api/mcp';
+
+function ConnectClaude() {
+  const copy = () => navigator.clipboard.writeText(MCP_URL).then(() => toast('Copied'), () => toast("Couldn't copy. Select the address instead."));
+  return (
+    <div className="set">
+      <div>
+        <div className="t">Connect to Claude</div>
+        <div className="d">In Claude, open Settings, Connectors, Add custom connector, and paste this address.</div>
+        <div className="d">Sign in with your phone number to allow read-only access to your vehicles, drives and charging.</div>
+        <div className="d" style={{ wordBreak: 'break-all', userSelect: 'all' }}>{MCP_URL}</div>
+      </div>
+      <button className="btn small" onClick={() => void copy()}>
+        Copy
+      </button>
+    </div>
+  );
+}
+
 export default function Settings() {
   const { settings, updateSettings, setDefaultVin, vehicles } = useData();
   const { user, signOut, role } = useAuth();
@@ -145,6 +164,7 @@ export default function Settings() {
         </h2>
         <div className="card">
           <Install />
+          <ConnectClaude />
           <div className="set">
             <div>
               <div className="t">Signed in</div>
