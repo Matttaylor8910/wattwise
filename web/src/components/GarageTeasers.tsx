@@ -70,7 +70,7 @@ export default function GarageTeasers({ v }: { v: Vehicle }) {
   if (!out.length) return null;
 
   return (
-    <section className="card" style={{ padding: '4px 14px' }} aria-label="Insights">
+    <section className="card teasers" aria-label="Insights">
       {out.slice(0, 3).map((t, i) => (
         <Link key={t.key} to={t.to} className="row" style={{ borderTop: i === 0 ? 0 : undefined, minHeight: 52 }}>
           <span className={`ricon sm ${t.tone}`} aria-hidden="true">

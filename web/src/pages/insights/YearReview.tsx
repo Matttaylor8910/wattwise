@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ColumnKey, Columns, YearStrip, type Col } from '../../components/insightCharts';
-import { How, InsightPage, RowIcon, Tag, coverageNote, kFact, type Ctx, type Tone } from '../../components/insights';
+import { HISTORY_ONLY } from '../../lib/layout';
+import { How, InsightPage, RowIcon, Tag, coverageNote, isBare, kFact, type Ctx, type Tone } from '../../components/insights';
 import { Icon, type IconName } from '../../components/icons';
 import { int, money, moneyRound, one } from '../../lib/format';
 import { co2Text, savings } from '../../lib/savings';
@@ -65,6 +66,8 @@ function Story({ stats, life, year, vehicle, vin, fmt, tz, link, years }: Ctx) {
   const hours = (t.driveDurationS ?? 0) / 3600;
   const unit = fmt.km ? 'km' : 'mi';
   const wh = (v: number) => int(v / (fmt.km ? KM : 1));
+  // Known only from Tesla's bills: the year is told in energy, since no distance was recorded.
+  const bare = isBare(vehicle, stats);
 
   // Month by month. A month with no entry is "no data", never zero.
   const byMonth = new Map<string, MonthBucket>();
@@ -74,11 +77,15 @@ function Story({ stats, life, year, vehicle, vin, fmt, tz, link, years }: Ctx) {
   let peak: { m: number; mi: number } | null = null;
   for (let m = 1; m <= lastMonth; m++) {
     const b = byMonth.get(`${y}-${String(m).padStart(2, '0')}`);
-    const mi = monthMi(b);
+    const mi = bare ? b?.kwh : monthMi(b);
     if (mi !== undefined && (!peak || mi > peak.mi)) peak = { m, mi };
+    if (bare) {
+      months.push({ key: String(m), label: monthShort(m)[0], value: mi === undefined ? null : mi, title: mi === undefined ? `${monthName(m)}: no data` : `${monthName(m)}: ${int(mi)} kWh` });
+      continue;
+    }
     months.push({ key: String(m), label: monthShort(m)[0], value: mi === undefined ? null : fmt.conv(mi), title: mi === undefined ? `${monthName(m)}: no data` : `${monthName(m)}: ${fmt.dist(mi)} ${unit} in ${int(monthDrives(b) ?? 0)} drives` });
   }
-  for (const c of months) if (peak && c.key === String(peak.m)) c.color = 'var(--lime)';
+  for (const c of months) if (peak && c.key === String(peak.m)) c.color = bare ? 'var(--blue)' : 'var(--lime)';
 
   // Best and worst month for efficiency, among months with enough drives to mean something.
   const solid = [...byMonth.values()].filter((m) => m.b?.whPerMi !== undefined && !isThin(m.b?.n, 10));
@@ -119,14 +126,20 @@ function Story({ stats, life, year, vehicle, vin, fmt, tz, link, years }: Ctx) {
       <section className="story-hero clear-rail" aria-label={`${y} at a glance`}>
         <div className="yr">{String(y).split('').join(' ')}</div>
         <div className="huge">
-          {fmt.dist(miles)}
-          <small> {unit}</small>
+          {bare ? int(t.energyAddedKwh ?? 0) : fmt.dist(miles)}
+          <small> {bare ? 'kWh' : unit}</small>
         </div>
-        <p style={{ fontSize: 15, lineHeight: 1.45, maxWidth: 380 }}>
-          {vehicle.name} {current ? 'has covered' : 'covered'} that in {int(t.driveCount ?? 0)} {t.driveCount === 1 ? 'drive' : 'drives'}
-          {daysDriven ? ` on ${int(daysDriven)} ${daysDriven === 1 ? 'day' : 'days'}` : ''}
-          {current ? ' so far' : ''}.
-        </p>
+        {bare ? (
+          <p style={{ fontSize: 15, lineHeight: 1.45, maxWidth: 440 }}>
+            {vehicle.name} took that on at Superchargers in {int(t.chargeCount ?? 0)} {t.chargeCount === 1 ? 'session' : 'sessions'}. {HISTORY_ONLY}, so there are no miles, drives or efficiency for the year.
+          </p>
+        ) : (
+          <p style={{ fontSize: 15, lineHeight: 1.45, maxWidth: 380 }}>
+            {vehicle.name} {current ? 'has covered' : 'covered'} that in {int(t.driveCount ?? 0)} {t.driveCount === 1 ? 'drive' : 'drives'}
+            {daysDriven ? ` on ${int(daysDriven)} ${daysDriven === 1 ? 'day' : 'days'}` : ''}
+            {current ? ' so far' : ''}.
+          </p>
+        )}
         {miles > 0 && t.odometerDeltaMi !== undefined && t.odometerDeltaMi > miles * 1.03 && (
           <p className="sub" style={{ lineHeight: 1.45 }}>
             The odometer moved {fmt.dist(t.odometerDeltaMi)} {unit}, so about {Math.round((miles / t.odometerDeltaMi) * 100)}% of the driving was recorded.
@@ -134,6 +147,7 @@ function Story({ stats, life, year, vehicle, vin, fmt, tz, link, years }: Ctx) {
         )}
       </section>
 
+      {!bare && (
       <section className="story-card" aria-label="Time on the road">
         <div className="grid3">
           <Num value={hours >= 10 ? int(hours) : one(hours)} unit="h" label="behind the wheel" />
@@ -147,19 +161,20 @@ function Story({ stats, life, year, vehicle, vin, fmt, tz, link, years }: Ctx) {
           </p>
         ) : null}
       </section>
+      )}
 
       {months.some((c) => c.value !== null) && (
-        <section className="story-card" aria-label="Month by month">
+        <section className="story-card wide" aria-label="Month by month">
           <div className="lead">
             {peak ? (
               <>
-                <b>{monthName(peak.m)}</b> was the big month: {fmt.dist(peak.mi)} {unit}.
+                <b style={bare ? { color: 'var(--blue)' } : undefined}>{monthName(peak.m)}</b> was the big month: {bare ? `${int(peak.mi)} kWh` : `${fmt.dist(peak.mi)} ${unit}`}.
               </>
             ) : (
               'Month by month'
             )}
           </div>
-          <Columns cols={months} height={96} label={`${fmt.km ? 'Kilometres' : 'Miles'} driven each month of ${y}`} summary={r.busiestWeekMi?.value !== undefined ? `Busiest week: ${fmt.dist(r.busiestWeekMi.value)} ${unit}${r.busiestWeekMi.label ? `, from ${dayShort(r.busiestWeekMi.label)}` : ''}` : undefined} />
+          <Columns cols={months} height={96} color={bare ? 'var(--blue)' : undefined} label={bare ? `Energy charged each month of ${y}` : `${fmt.km ? 'Kilometers' : 'Miles'} driven each month of ${y}`} summary={r.busiestWeekMi?.value !== undefined ? `Busiest week: ${fmt.dist(r.busiestWeekMi.value)} ${unit}${r.busiestWeekMi.label ? `, from ${dayShort(r.busiestWeekMi.label)}` : ''}` : undefined} />
           <ColumnKey cols={months} />
         </section>
       )}
@@ -215,8 +230,12 @@ function Story({ stats, life, year, vehicle, vin, fmt, tz, link, years }: Ctx) {
           </div>
           <div className="grid3">
             <Num value={hasCost ? moneyRound(t.cost!) : '--'} label={hasCost ? 'spent charging' : 'no cost recorded'} />
-            <Num value={hasCost && miles > 0 ? fmt.centsPer(t.cost! / Math.max(0.01, (t.costKnownKwh ?? 0) / kwh), miles) : '--'} label={`per ${fmt.km ? 'km' : 'mile'}`} />
-            <Num value={`${Math.round((((t.ac?.kwh ?? 0) / Math.max(0.001, (t.ac?.kwh ?? 0) + (t.dc?.kwh ?? 0))) * 100))}%`} label="AC, the rest fast" />
+            {bare ? (
+              <Num value={hasCost ? `${one((t.cost! / Math.max(0.001, t.costKnownKwh ?? 0)) * 100)}¢` : '--'} label="per kWh" />
+            ) : (
+              <Num value={hasCost && miles > 0 ? fmt.centsPer(t.cost! / Math.max(0.01, (t.costKnownKwh ?? 0) / kwh), miles) : '--'} label={`per ${fmt.km ? 'km' : 'mile'}`} />
+            )}
+            {bare ? <Num value={int(t.chargeCount ?? 0)} label="Supercharger sessions" /> : <Num value={`${Math.round((((t.ac?.kwh ?? 0) / Math.max(0.001, (t.ac?.kwh ?? 0) + (t.dc?.kwh ?? 0))) * 100))}%`} label="AC, the rest fast" />}
           </div>
           {topPlace && (
             <p style={{ fontSize: 15, lineHeight: 1.45 }}>
@@ -370,7 +389,7 @@ function Story({ stats, life, year, vehicle, vin, fmt, tz, link, years }: Ctx) {
             <Num value={one(capTo.kwh!)} unit="kWh" label={`estimate, ${dayShort(capTo.day)}`} />
           </div>
           <p className="sub" style={{ lineHeight: 1.45 }}>
-            An estimate from what the car shows after charging, across {capPts.length} fortnights. Weather and software updates move it by a percent or so either way.
+            An estimate from what the car shows after charging, across {capPts.length} two-week periods. Weather and software updates move it by a percent or so either way.
           </p>
           <div className="between" style={{ flexWrap: 'wrap', rowGap: 0 }}>
             <How id="capacity" n={capPts.reduce((a, p) => a + (p.n ?? 0), 0) || undefined} unit="charge readings" facts={[kFact(life)]} />
@@ -382,7 +401,7 @@ function Story({ stats, life, year, vehicle, vin, fmt, tz, link, years }: Ctx) {
       )}
 
       {Object.keys(calValues).length > 0 && (
-        <section className="story-card" aria-label="Every day">
+        <section className="story-card wide" aria-label="Every day">
           <div className="lead">
             On the road <b>{int(daysDriven)}</b> of {int(yearDays)} days.
           </div>

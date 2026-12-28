@@ -58,7 +58,7 @@ export default function TripMap({ polylines }: { polylines: string[] }) {
 
   if (!lines.length) return null;
   return (
-    <div className="card mapbox" style={{ padding: 0, height: big ? 'min(66dvh, 520px)' : 240, transition: 'height 0.2s' }}>
+    <div className="card mapbox" style={{ padding: 0, height: big ? 'min(66dvh, 520px)' : 'var(--map-h, 240px)', transition: 'height 0.2s' }}>
       <div ref={host} role="img" aria-label={`Approximate routes of the ${lines.length} ${lines.length === 1 ? 'drive' : 'drives'} on this trip`} style={{ position: 'absolute', inset: 0 }} />
       <button
         className="iconbtn glass"

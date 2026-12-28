@@ -107,7 +107,7 @@ function Milestones({ ctx }: { ctx: Ctx }) {
   if (!all.length) {
     if (!arr(life?.milestones).length) return null;
     return (
-      <section className="col" style={{ gap: 8 }} aria-label="Milestones">
+      <section className="col half" style={{ gap: 8 }} aria-label="Milestones">
         <h2 className="k">Milestones</h2>
         <p className="sub">No milestones were passed in {year}.</p>
       </section>
@@ -135,7 +135,7 @@ function Milestones({ ctx }: { ctx: Ctx }) {
     );
   });
   return (
-    <section className="col" style={{ gap: 8 }} aria-label="Milestones">
+    <section className="col half" style={{ gap: 8 }} aria-label="Milestones">
       <div className="between baseline">
         <h2 className="k">Milestones</h2>
         <span className="sub">{year === 'all' ? `${all.length} so far` : `${all.length} in ${year}`}</span>
@@ -162,7 +162,7 @@ function Scale({ ctx }: { ctx: Ctx }) {
   const moon = (mi / MOON_MI) * 100;
   const frac = (n: number) => (n >= 10 ? int(round2(n)) : n >= 1 ? one(n) : n.toFixed(2));
   return (
-    <section className="col" style={{ gap: 8 }} aria-label="For scale">
+    <section className="col half" style={{ gap: 8 }} aria-label="For scale">
       <div className="between baseline">
         <h2 className="k">For scale</h2>
         <span className="sub">rough equivalents, {periodPhrase(year)}</span>
@@ -190,7 +190,7 @@ function Body(ctx: Ctx) {
       ) : (
         <div className="col">
           {groups.map((g, gi) => (
-            <section key={g.title} aria-label={g.title}>
+            <section key={g.title} className="rows2" aria-label={g.title}>
               <h2 className="daysep k" style={gi === 0 ? { borderTop: 0, paddingTop: 0 } : undefined}>
                 {g.title}
               </h2>

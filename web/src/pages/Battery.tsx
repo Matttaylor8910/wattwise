@@ -5,6 +5,7 @@ import { How, KV, Panel, kFact, round2 } from '../components/insights';
 import { Empty, FilterButton, Segmented, Sk } from '../components/ui';
 import { int, one } from '../lib/format';
 import { useDoc, useMonthly } from '../lib/hooks';
+import { HISTORY_ONLY } from '../lib/layout';
 import { arr, num, type StatsDoc } from '../lib/statsTypes';
 import { dayShort, monthLabel, monthName } from '../lib/time';
 import type { Vehicle } from '../lib/types';
@@ -95,7 +96,7 @@ function Capacity({ stats, vehicle }: { stats: StatsDoc; vehicle: Vehicle }) {
     const fit = fitLine(pts);
     const x0 = Math.min(...pts.map((p) => p.x));
     const x1 = Math.max(...pts.map((p) => p.x));
-    const s: LineSeries[] = [{ key: 'pts', label: 'Fortnightly estimate', color: 'var(--lime)', dots: 'only', points: pts }];
+    const s: LineSeries[] = [{ key: 'pts', label: 'Two-week estimate', color: 'var(--lime)', dots: 'only', points: pts }];
     let band;
     if (fit && x1 > x0) {
       const at = (x: number) => fit.slope * x + fit.intercept;
@@ -156,7 +157,7 @@ function Capacity({ stats, vehicle }: { stats: StatsDoc; vehicle: Vehicle }) {
           )}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0 18px' }}>
             <How id="capacity" n={readings || undefined} unit="charge readings" facts={[k]} label="How capacity is estimated" />
-            {deg !== undefined && <How id="degradation" n={series.length || undefined} unit="fortnightly estimates" label="How the loss is worked out" />}
+            {deg !== undefined && <How id="degradation" n={series.length || undefined} unit="two-week estimates" label="How the loss is worked out" />}
           </div>
         </Panel>
       )}
@@ -170,18 +171,18 @@ function Capacity({ stats, vehicle }: { stats: StatsDoc; vehicle: Vehicle }) {
             xFormat={(x) => dayShort(dayOfNumber(x), true)}
             yFormat={(y) => (view === 'kwh' ? `${one(y).replace(/\.0$/, '')} kWh` : `${int(y)} ${fmt.dU}`)}
             refs={view === 'kwh' && newKwh !== undefined ? [{ y: newKwh, label: 'best' }] : undefined}
-            summary={`${timeChart.pts.length} fortnightly estimates`}
+            summary={`${timeChart.pts.length} two-week estimates`}
             aria={`${view === 'kwh' ? 'Estimated usable capacity in kilowatt hours' : `Rated range at 100 percent in ${fmt.dU}`} over time, from ${dayShort(timeChart.pts[0].day, true)} to ${dayShort(timeChart.pts[timeChart.pts.length - 1].day, true)}`}
           />
-          <SrTable caption="Capacity estimates" head={['Fortnight', 'kWh', `Rated range, ${fmt.dU}`, 'Readings']} rows={series.map((p) => [dayShort(p.day, true), one(p.kwh), p.rangeMi !== undefined ? fmt.dist(p.rangeMi) : '', p.n ?? ''])} />
+          <SrTable caption="Capacity estimates" head={['Period', 'kWh', `Rated range, ${fmt.dU}`, 'Readings']} rows={series.map((p) => [dayShort(p.day, true), one(p.kwh), p.rangeMi !== undefined ? fmt.dist(p.rangeMi) : '', p.n ?? ''])} />
           <div className="sub" style={{ fontSize: 12 }}>
-            Each point is the middle reading of a fortnight{timeChart.pts.length <= 40 ? '. Faded points rest on a single charge' : ''}; fortnights with no suitable charge are skipped.
+            Each point is the middle reading of a two-week period{timeChart.pts.length <= 40 ? '. Faded points rest on a single charge' : ''}; periods with no suitable charge are skipped.
           </div>
         </Panel>
       )}
 
       {scatter && (
-        <Panel k={`Against the odometer, ${fmt.dU}`} how={{ id: 'projection', n: scatter.n, unit: 'fortnightly estimates', label: 'How the trend is fitted' }}>
+        <Panel k={`Against the odometer, ${fmt.dU}`} how={{ id: 'projection', n: scatter.n, unit: 'two-week estimates', label: 'How the trend is fitted' }}>
           <LineChart
             series={scatter.s}
             band={scatter.band}
@@ -199,7 +200,7 @@ function Capacity({ stats, vehicle }: { stats: StatsDoc; vehicle: Vehicle }) {
       )}
 
       {(rows.length > 0 || num(proj?.perYearPct) !== undefined) && (
-        <Panel k="Where it is heading" note="a rough guide" how={{ id: 'projection', n: series.length || undefined, unit: 'fortnightly estimates', facts: [proj?.method ? `Method: ${proj.method}` : null] }}>
+        <Panel k="Where it is heading" note="a rough guide" how={{ id: 'projection', n: series.length || undefined, unit: 'two-week estimates', facts: [proj?.method ? `Method: ${proj.method}` : null] }}>
           {num(proj?.perYearPct) !== undefined && (
             <div className="between baseline">
               <span className="n" style={{ fontSize: 24, whiteSpace: 'nowrap' }}>
@@ -281,6 +282,7 @@ export default function Battery() {
         <h1 className="h1">Battery health</h1>
       </div>
 
+      <div className="ins">
       {vehiclesLoading || loading ? (
         <>
           <Sk h={80} r={10} />
@@ -290,9 +292,15 @@ export default function Battery() {
       ) : !vehicle ? (
         <Empty title="No cars yet">Connect Tesla in Settings, or wait for the import to finish.</Empty>
       ) : !model ? (
-        hasCapacity ? null : <Empty title="No readings yet">
-          Range at 100% is worked out each time {vehicle.name} finishes a charge at 80% or higher. The first one will show up here.
-        </Empty>
+        hasCapacity && !vehicle.historyOnly ? null : vehicle.historyOnly ? (
+          <Empty title="No battery readings">
+            {HISTORY_ONLY}. Tesla's bills carry no battery level or range, so there is nothing to chart for {vehicle.name}.
+          </Empty>
+        ) : (
+          <Empty title="No readings yet">
+            Range at 100% is worked out each time {vehicle.name} finishes a charge at 80% or higher. The first one will show up here.
+          </Empty>
+        )
       ) : (
         (() => {
           const firstMi = model.first.range100Mi!;
@@ -369,6 +377,7 @@ export default function Battery() {
       {!vehiclesLoading && !loading && vehicle && stats && hasCapacity && <Capacity stats={stats} vehicle={vehicle} />}
 
       {!vehiclesLoading && others.map((v) => <OtherVehicle key={v.vin} v={v} onPick={() => setVin(v.vin)} />)}
+      </div>
 
       {model && <div className="sub" style={{ lineHeight: 1.45 }}>Worked out from charges that ended at 80% or higher. Cold weather and software updates move it a little from month to month.</div>}
     </div>

@@ -1,5 +1,5 @@
 import { limit, orderBy } from 'firebase/firestore';
-import { useMemo, useState } from 'react';
+import { Suspense, lazy, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import GarageTeasers from '../components/GarageTeasers';
 import { Icon, type IconName } from '../components/icons';
@@ -7,9 +7,12 @@ import { Empty, Sheet, Sk, Spinner, Tile, toast } from '../components/ui';
 import { api, errorMessage } from '../lib/firebase';
 import { MODEL_NAMES, int, money, one } from '../lib/format';
 import { useCollection, useDoc, useNow } from '../lib/hooks';
+import { HISTORY_ONLY, TABLET, trimLabel, useMedia } from '../lib/layout';
 import { ago, clock, dateShort, dayKey, duration, monthKey, monthLabel, monthName, toDate } from '../lib/time';
 import type { Charge, Drive, Usage, Vehicle } from '../lib/types';
 import { useData } from '../state/data';
+
+const CarMap = lazy(() => import('../components/CarMap'));
 
 const RECENT = [orderBy('startAt', 'desc'), limit(12)];
 const LAST = [orderBy('startAt', 'desc'), limit(1)];
@@ -17,7 +20,7 @@ const LAST = [orderBy('startAt', 'desc'), limit(1)];
 function Header() {
   const { vehicles, vehicle, setVin } = useData();
   return (
-    <div className="between">
+    <div className="between g-head">
       <div className="pills" role="group" aria-label="Vehicle">
         {vehicles.map((v) => (
           <button key={v.vin} className={v.vin === vehicle?.vin ? 'pill on' : 'pill'} aria-pressed={v.vin === vehicle?.vin} onClick={() => setVin(v.vin)}>
@@ -33,7 +36,7 @@ function Header() {
 }
 
 function modelLine(v: Vehicle): string {
-  return [v.year, MODEL_NAMES[v.model ?? 'unknown'] ?? 'Tesla', v.trim].filter(Boolean).join(' ');
+  return [v.year, MODEL_NAMES[v.model ?? 'unknown'] ?? 'Tesla', trimLabel(v.trim)].filter(Boolean).join(' ');
 }
 
 function statusOf(v: Vehicle): { label: string; color: string } {
@@ -233,7 +236,7 @@ function StatusChips({ v }: { v: Vehicle }) {
   );
 }
 
-function Tyres({ v }: { v: Vehicle }) {
+function Tires({ v }: { v: Vehicle }) {
   const { fmt, settings } = useData();
   const t = v.live?.tpmsBar;
   if (!t || [t.fl, t.fr, t.rl, t.rr].every((x) => x === undefined)) return null;
@@ -246,7 +249,7 @@ function Tyres({ v }: { v: Vehicle }) {
   const anyLow = [t.fl, t.fr, t.rl, t.rr].some((x) => x !== undefined && x < low);
   return (
     <div className="tile">
-      <div className="k">Tyres, {fmt.pressureU}</div>
+      <div className="k">Tires, {fmt.pressureU}</div>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2px 12px', maxWidth: 110 }}>
         {cell('Front left', t.fl)}
         {cell('Front right', t.fr)}
@@ -277,7 +280,7 @@ function CostMeter() {
   const budget = settings.budgetUsd;
   const over = spent > budget;
   return (
-    <Link to="/settings#cost" className="col" style={{ gap: 8, padding: '4px 2px', marginTop: 'auto' }} aria-label={`Running cost for ${monthLabel(month, false)}: ${money(spent)} of ${money(budget)}`}>
+    <Link to="/settings#cost" className="col g-cost" style={{ gap: 8, padding: '4px 2px', marginTop: 'auto' }} aria-label={`Running cost for ${monthLabel(month, false)}: ${money(spent)} of ${money(budget)}`}>
       <div className="between" style={{ fontSize: 13 }}>
         <span className="muted">Running cost, {monthLabel(month, false)}</span>
         {loading ? (
@@ -311,7 +314,7 @@ function LastDrive({ drives, loading }: { drives: Drive[]; loading: boolean }) {
   if (loading) return <Sk h={66} r={14} />;
   if (!summary) return null;
   return (
-    <Link to="/drives" className="card between">
+    <Link to="/drives" className="card between g-last">
       <div className="col" style={{ gap: 6 }}>
         <div className="k">{summary.label}</div>
         <div style={{ fontSize: 15, fontWeight: 500 }}>{summary.text}</div>
@@ -328,6 +331,7 @@ function LiveVehicle({ v }: { v: Vehicle }) {
   const lastCharge = useCollection<Charge>(`vehicles/${v.vin}/charges`, LAST, 'last');
   const live = v.live;
   const hasLive = live?.batteryLevel !== undefined;
+  const roomy = useMedia(TABLET);
 
   const lastSeen = useMemo(() => {
     const d = recent.items[0];
@@ -342,31 +346,38 @@ function LiveVehicle({ v }: { v: Vehicle }) {
   const first = toDate(t.firstAt);
   const asleep = v.state === 'asleep' || v.activity === 'asleep';
 
+  const spot = roomy && typeof live?.lat === 'number' && typeof live?.lng === 'number' ? { lat: live.lat, lng: live.lng } : null;
+  const s = statusOf(v);
+  const updated = toDate(live?.updatedAt);
+
+  // The wrappers are `display: contents` on a phone, so the page stays one column there.
   return (
-    <>
-      <Hero v={v} lastSeen={lastSeen} />
-      {hasLive ? (
-        <>
-          <StatusChips v={v} />
+    <div className={spot ? 'g-dash' : 'g-dash nomap'}>
+      <section className="g-hero" aria-label="Battery and status">
+        <Hero v={v} lastSeen={lastSeen} />
+        {hasLive ? (
+          <>
+            <StatusChips v={v} />
+            <RefreshRow v={v} />
+          </>
+        ) : v.linked ? (
           <RefreshRow v={v} />
-        </>
-      ) : v.linked ? (
-        <RefreshRow v={v} />
-      ) : (
-        !anyLinked && (
-          <Empty
-            title="Connect Tesla for live data"
-            action={
-              <Link to="/settings#tesla" className="btn primary">
-                Connect Tesla
-              </Link>
-            }
-          >
-            Battery, range, charging and status appear here once your Tesla account is linked. Everything below comes from imported history.
-          </Empty>
-        )
-      )}
-      <div className="grid2">
+        ) : (
+          !anyLinked && (
+            <Empty
+              title="Connect Tesla for live data"
+              action={
+                <Link to="/settings#tesla" className="btn primary">
+                  Connect Tesla
+                </Link>
+              }
+            >
+              Battery, range, charging and status appear here once your Tesla account is linked. Everything below comes from imported history.
+            </Empty>
+          )
+        )}
+      </section>
+      <div className="grid2 g-tiles">
         {hasLive && (
           <Tile
             k="Cabin"
@@ -387,13 +398,30 @@ function LiveVehicle({ v }: { v: Vehicle }) {
           note={`${int(t.chargeCount ?? 0)} ${t.chargeCount === 1 ? 'session' : 'sessions'}${t.cost ? `, ${money(t.cost)}` : ''}`}
         />
         {live?.odometerMi !== undefined && <Tile k="Odometer" value={`${fmt.dist(live.odometerMi)} ${fmt.dU}`} note={live.estRangeMi !== undefined ? `${fmt.dist(live.estRangeMi)} ${fmt.dU} estimated range` : 'on the clock'} />}
-        <Tyres v={v} />
+        <Tires v={v} />
         <Software v={v} />
       </div>
       <LastDrive drives={recent.items} loading={recent.loading} />
       <GarageTeasers v={v} />
+      {spot && (
+        <section className="card mapbox g-map" aria-label={`Where ${v.name} is`}>
+          <Suspense fallback={<Sk h="100%" r={0} />}>
+            <CarMap lat={spot.lat} lng={spot.lng} color={v.activity === 'charging' ? '#6FB1FF' : '#C8F135'} label={`Map showing where ${v.name} is`} />
+          </Suspense>
+          <div className="g-map-tag glass">
+            <span className="k" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span style={{ width: 8, height: 8, borderRadius: 4, background: s.color }} />
+              {s.label}
+            </span>
+            <span className="sub">{updated ? `seen ${ago(updated, tz, now)}` : 'last known spot'}</span>
+          </div>
+          <Link to="/map" className="btn small glass g-map-open">
+            <Icon name="map" size={16} /> Routes
+          </Link>
+        </section>
+      )}
       <CostMeter />
-    </>
+    </div>
   );
 }
 
@@ -410,28 +438,38 @@ function SoldVehicle({ v }: { v: Vehicle }) {
   const pct = r.firstMi && r.latestMi ? Math.round(((r.latestMi - r.firstMi) / r.firstMi) * 100) : null;
   const d = lastDrive.items[0];
   const c = lastCharge.items[0];
+  // Known only from Tesla's bills: there are no drives, so say so instead of showing zeros.
+  const bare = !!v.historyOnly && !(t.driveCount ?? 0);
+  const firstMonth = first ? monthLabel(monthKey(first, tz)) : null;
+  const lastMonth = last ? monthLabel(monthKey(last, tz)) : null;
   return (
-    <>
-      <div className="col" style={{ gap: 10 }}>
+    <div className="g-dash sold">
+      <div className="col g-intro" style={{ gap: 10 }}>
         <StatusLine v={v} />
         <h1 className="h1" style={{ fontSize: 34 }}>
           {v.name}
         </h1>
         <p className="sub" style={{ fontSize: 14, lineHeight: 1.45 }}>
-          {last ? `History through ${monthLabel(monthKey(last, tz))}.` : 'History only.'} No longer in the garage, so nothing here is live and it never costs anything to keep.
+          {bare
+            ? `${HISTORY_ONLY}. It was never tracked here, so its charging was rebuilt from Tesla's bills${firstMonth && lastMonth && firstMonth !== lastMonth ? `, ${firstMonth} through ${lastMonth}` : lastMonth ? `, through ${lastMonth}` : ''}. There are no drives, battery readings or efficiency figures.`
+            : `${last ? `History through ${lastMonth}.` : 'History only.'} No longer in the garage, so nothing here is live and it never costs anything to keep.`}
         </p>
       </div>
-      <div className="grid2">
-        <Tile
-          k="Tracked"
-          to="/drives"
-          value={`${fmt.dist(t.distanceMi ?? 0)} ${fmt.dU}`}
-          note={`${int(t.driveCount ?? 0)} drives${first ? ` since ${monthLabel(monthKey(first, tz))}` : ''}`}
-        />
-        <Tile k="Charged" to="/charging" value={`${int(t.energyAddedKwh ?? 0)} kWh`} note={`${int(t.chargeCount ?? 0)} sessions${t.cost ? `, ${money(t.cost)}` : ''}`} />
+      <div className="grid2 g-tiles">
+        {bare ? (
+          <Tile k="Supercharging" to="/charging" value={first && last ? (first.getFullYear() === last.getFullYear() ? String(first.getFullYear()) : `${first.getFullYear()}-${last.getFullYear()}`) : 'Bills only'} note="from Tesla's bills" />
+        ) : (
+          <Tile
+            k="Tracked"
+            to="/drives"
+            value={`${fmt.dist(t.distanceMi ?? 0)} ${fmt.dU}`}
+            note={`${int(t.driveCount ?? 0)} drives${first ? ` since ${monthLabel(monthKey(first, tz))}` : ''}`}
+          />
+        )}
+        <Tile k="Charged" to="/charging" value={`${int(t.energyAddedKwh ?? 0)} kWh`} note={`${int(t.chargeCount ?? 0)} ${t.chargeCount === 1 ? 'session' : 'sessions'}${t.cost ? `, ${money(t.cost)}` : ''}`} />
       </div>
       {r.latestMi !== undefined && (
-        <Link to="/battery" className="card between">
+        <Link to="/battery" className="card between g-range">
           <div className="col" style={{ gap: 6 }}>
             <div className="k">Range at 100%</div>
             <div className="n" style={{ fontSize: 22 }}>
@@ -449,7 +487,7 @@ function SoldVehicle({ v }: { v: Vehicle }) {
           )}
         </Link>
       )}
-      <div className="col">
+      <div className="col g-rows">
         {lastDrive.loading || lastCharge.loading ? (
           <Sk h={112} r={14} />
         ) : (
@@ -480,10 +518,10 @@ function SoldVehicle({ v }: { v: Vehicle }) {
         )}
       </div>
       <GarageTeasers v={v} />
-      <Link to="/map" className="btn block" style={{ marginTop: 'auto' }}>
-        <Icon name="map" size={18} /> See everywhere {v.name} went
+      <Link to="/map" className="btn block g-mapbtn" style={{ marginTop: 'auto' }}>
+        <Icon name="map" size={18} /> {bare ? `See ${v.name}'s estimated routes` : `See everywhere ${v.name} went`}
       </Link>
-    </>
+    </div>
   );
 }
 

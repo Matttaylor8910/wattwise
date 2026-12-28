@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { ColumnKey, Columns, HeatKey, RGB, YearMonths, type Col } from '../../components/insightCharts';
-import { Headline, InsightPage, KV, Panel, type Ctx } from '../../components/insights';
+import { Headline, InsightPage, KV, Panel, isBare, type Ctx } from '../../components/insights';
+import { HISTORY_ONLY } from '../../lib/layout';
 import { Icon } from '../../components/icons';
 import { Empty, Segmented } from '../../components/ui';
 import { int, money, moneyRound, one } from '../../lib/format';
@@ -10,8 +11,10 @@ import { addDays, dayFull, dayKey, dayShort, duration, monthShort } from '../../
 
 type Metric = 'mi' | 'kwh' | 'cost' | 'time';
 
-function Body({ stats, fmt, tz, year }: Ctx) {
-  const [metric, setMetric] = useState<Metric>('mi');
+function Body({ stats, fmt, tz, year, vehicle }: Ctx) {
+  // Known only from Tesla's bills: the calendar is the days it charged.
+  const bare = isBare(vehicle, stats);
+  const [metric, setMetric] = useState<Metric>(bare ? 'kwh' : 'mi');
   const [picked, setPicked] = useState<string | null>(null);
   const yr = year as number;
   const cal = stats.calendar ?? {};
@@ -21,7 +24,7 @@ function Body({ stats, fmt, tz, year }: Ctx) {
   const hasCost = days.some((d) => (cal[d]?.cost ?? 0) > 0);
   const hasKwh = days.some((d) => (cal[d]?.kwh ?? 0) > 0);
   const hasTime = days.some((d) => (cal[d]?.s ?? 0) > 0);
-  const m: Metric = (metric === 'cost' && !hasCost) || (metric === 'kwh' && !hasKwh) || (metric === 'time' && !hasTime) ? 'mi' : metric;
+  const m: Metric = (metric === 'cost' && !hasCost) || (metric === 'kwh' && !hasKwh) || (metric === 'time' && !hasTime) ? 'mi' : bare && metric === 'mi' && hasKwh ? 'kwh' : metric;
   const rgb = m === 'kwh' || m === 'cost' ? RGB.blue : RGB.lime;
   const color = m === 'kwh' || m === 'cost' ? 'var(--blue)' : 'var(--lime)';
 
@@ -34,6 +37,7 @@ function Body({ stats, fmt, tz, year }: Ctx) {
 
   const t = stats.totals ?? {};
   const driven = t.daysDriven ?? days.filter((d) => (cal[d]?.n ?? 0) > 0).length;
+  const charged = days.filter((d) => (cal[d]?.kwh ?? 0) > 0).length;
   const busiest = stats.records?.mostMilesInDay;
 
   const weeks = useMemo(() => {
@@ -62,21 +66,21 @@ function Body({ stats, fmt, tz, year }: Ctx) {
   }
 
   const options: { value: Metric; label: string }[] = [
-    { value: 'mi', label: fmt.km ? 'Km' : 'Miles' },
+    ...(bare ? [] : [{ value: 'mi' as const, label: fmt.km ? 'Km' : 'Miles' }]),
     ...(hasKwh ? [{ value: 'kwh' as const, label: 'kWh' }] : []),
     ...(hasCost ? [{ value: 'cost' as const, label: 'Cost' }] : []),
     ...(hasTime ? [{ value: 'time' as const, label: 'Time' }] : []),
   ];
   const sel = picked ? cal[picked] : undefined;
   const selEmpty = !sel || (!(sel.n ?? 0) && !(sel.mi ?? 0) && !(sel.kwh ?? 0));
-  const metricName = m === 'mi' ? (fmt.km ? 'kilometres' : 'miles') : m === 'kwh' ? 'energy charged' : m === 'cost' ? 'charging cost' : 'time driving';
+  const metricName = m === 'mi' ? (fmt.km ? 'kilometers' : 'miles') : m === 'kwh' ? 'energy charged' : m === 'cost' ? 'charging cost' : 'time driving';
 
   return (
     <>
       <Headline
-        value={int(driven)}
-        unit={driven === 1 ? 'day driven' : 'days driven'}
-        label={t.daysCovered ? `of ${int(t.daysCovered)} days on record in ${yr}` : `in ${yr}`}
+        value={int(bare ? charged : driven)}
+        unit={bare ? (charged === 1 ? 'day charged' : 'days charged') : driven === 1 ? 'day driven' : 'days driven'}
+        label={bare ? `at Superchargers in ${yr}. ${HISTORY_ONLY}.` : t.daysCovered ? `of ${int(t.daysCovered)} days on record in ${yr}` : `in ${yr}`}
         right={busiest?.value !== undefined ? { value: `${fmt.dist(busiest.value)} ${fmt.dU}`, label: busiest.day ? `busiest, ${dayShort(busiest.day)}` : 'busiest day' } : undefined}
       />
 
@@ -87,7 +91,7 @@ function Body({ stats, fmt, tz, year }: Ctx) {
       )}
 
       {days.length > 0 && (
-        <Panel k={`${yr}, by day`} note={picked ? undefined : 'tap a day'} how={{ id: 'calendar', n: days.length, unit: 'days with something recorded' }}>
+        <Panel wide k={`${yr}, by day`} note={picked ? undefined : 'tap a day'} how={{ id: 'calendar', n: days.length, unit: 'days with something recorded' }}>
           <YearMonths year={yr} values={values} rgb={rgb} selected={picked} onSelect={(d) => setPicked((p) => (p === d ? null : d))} lastDay={current ? today : undefined} label={`${metricName} on each day of ${yr}`} />
           <HeatKey rgb={rgb} />
         </Panel>
@@ -108,7 +112,7 @@ function Body({ stats, fmt, tz, year }: Ctx) {
           ) : (
             <>
               <div>
-                <KV k={fmt.km ? 'Kilometres' : 'Miles'}>{(sel!.n ?? 0) > 0 ? <span className="n">{fmt.trip(sel!.mi ?? 0)}</span> : <span className="muted">no drives</span>}</KV>
+                {!bare && <KV k={fmt.km ? 'Kilometers' : 'Miles'}>{(sel!.n ?? 0) > 0 ? <span className="n">{fmt.trip(sel!.mi ?? 0)}</span> : <span className="muted">no drives</span>}</KV>}
                 {(sel!.n ?? 0) > 0 && (
                   <KV k="Drives">
                     <span className="n">{int(sel!.n)}</span>
@@ -134,7 +138,7 @@ function Body({ stats, fmt, tz, year }: Ctx) {
       )}
 
       {weeks && weeks.cols.length > 1 && (
-        <Panel k={`${m === 'mi' ? (fmt.km ? 'Kilometres' : 'Miles') : m === 'kwh' ? 'Energy' : m === 'cost' ? 'Cost' : 'Drives'} by week`} note={m === 'time' ? 'weeks count drives, not time' : undefined}>
+        <Panel k={`${m === 'mi' ? (fmt.km ? 'Kilometers' : 'Miles') : m === 'kwh' ? 'Energy' : m === 'cost' ? 'Cost' : 'Drives'} by week`} note={m === 'time' ? 'weeks count drives, not time' : undefined}>
           <Columns cols={weeks.cols} color={color} gap={2} height={84} label={`${m === 'time' ? 'drives' : metricName} in each week of ${yr}`} summary={weeks.top ? `Peak, ${weeks.top.title.replace('Week of', 'week of')}` : undefined} />
           <ColumnKey cols={weeks.cols} />
         </Panel>

@@ -50,7 +50,7 @@ function DeviceCard({ state, busy, onEnable, onDisable }: { state: DevicePushSta
       title: 'Blocked in browser settings',
       tone: 'var(--amber)',
       body: ios
-        ? 'Open the Settings app, then Notifications, then Wattwise, and allow notifications. Come back here afterwards.'
+        ? 'Open the Settings app, then Notifications, then Wattwise, and allow notifications. Come back here afterward.'
         : "Notifications for this site are blocked. Tap the icon beside the address bar, open site settings, and set Notifications to Allow. Then reload.",
     },
     'needs-install': {
@@ -230,10 +230,10 @@ export default function Notifications() {
           The car
         </div>
         <div className="card">
-          <Row title="Low tyre pressure" desc="Any tyre below this pressure." checked={n.tirePressure.enabled} onChange={(v) => set({ tirePressure: { enabled: v } })}>
+          <Row title="Low tire pressure" desc="Any tire below this pressure." checked={n.tirePressure.enabled} onChange={(v) => set({ tirePressure: { enabled: v } })}>
             {psi ? (
               <Stepper
-                label="tyre pressure"
+                label="tire pressure"
                 value={Math.round(n.tirePressure.lowBar * 14.5038)}
                 min={28}
                 max={48}
@@ -241,7 +241,7 @@ export default function Notifications() {
                 onChange={(v) => set({ tirePressure: { lowBar: Math.round((v / 14.5038) * 1000) / 1000 } })}
               />
             ) : (
-              <Stepper label="tyre pressure" value={Math.round(n.tirePressure.lowBar * 10) / 10} min={1.9} max={3.3} step={0.1} format={(v) => `${v.toFixed(1)} bar`} onChange={(v) => set({ tirePressure: { lowBar: v } })} />
+              <Stepper label="tire pressure" value={Math.round(n.tirePressure.lowBar * 10) / 10} min={1.9} max={3.3} step={0.1} format={(v) => `${v.toFixed(1)} bar`} onChange={(v) => set({ tirePressure: { lowBar: v } })} />
             )}
           </Row>
           <Row title="Software update" desc="When an update is ready to install." checked={n.softwareUpdate} onChange={(v) => set({ softwareUpdate: v })} />

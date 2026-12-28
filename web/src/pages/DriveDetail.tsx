@@ -107,7 +107,7 @@ export default function DriveDetail() {
       )}
 
       <div className="grid3">
-        <Stat size={26} value={(d.distanceMi ?? 0) > 0 ? fmt.dist1(d.distanceMi) : fmt.km ? '<1' : '<0.5'} label={fmt.km ? 'kilometres' : 'miles'} />
+        <Stat size={26} value={(d.distanceMi ?? 0) > 0 ? fmt.dist1(d.distanceMi) : fmt.km ? '<1' : '<0.5'} label={fmt.km ? 'kilometers' : 'miles'} />
         <Stat size={26} value={minutes !== undefined ? (minutes >= 100 ? duration(d.durationS).replace(' min', 'm').replace(' h', 'h') : minutes) : '--'} label={minutes !== undefined && minutes >= 100 ? 'duration' : 'minutes'} />
         <Stat size={26} value={avg !== undefined && avg > 0 ? fmt.speed(avg) : '--'} label={`${fmt.speedU} average`} />
       </div>

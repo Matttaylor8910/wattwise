@@ -107,7 +107,7 @@ function Body({ c, trip, loading, error }: { c: Ctx; trip: Trip | undefined; loa
       </div>
 
       <div className="grid3 clear-rail">
-        <Stat size={26} value={fmt.dist(mi)} label={fmt.km ? 'kilometres' : 'miles'} />
+        <Stat size={26} value={fmt.dist(mi)} label={fmt.km ? 'kilometers' : 'miles'} />
         <Stat size={26} value={trip.days !== undefined ? int(trip.days) : '--'} label={trip.days === 1 ? 'day' : 'days'} />
         <Stat size={26} value={trip.driveCount !== undefined ? int(trip.driveCount) : '--'} label={trip.driveCount === 1 ? 'drive' : 'drives'} />
       </div>
@@ -268,7 +268,7 @@ export default function TripDetail() {
   const doc = useDoc<TripsDoc>(vehicle ? `vehicles/${vehicle.vin}/stats/trips` : null);
   const trip = arr(doc.data?.trips).find((t) => t.id === id);
   return (
-    <InsightPage title={trip ? tripTitle(trip) : 'Trip'} need="lifetime" back={{ to: `/insights/trips${search}`, label: 'Trips' }}>
+    <InsightPage layout="trip" title={trip ? tripTitle(trip) : 'Trip'} need="lifetime" back={{ to: `/insights/trips${search}`, label: 'Trips' }}>
       {(c) => <Body c={c} trip={trip} loading={doc.loading} error={doc.error} />}
     </InsightPage>
   );

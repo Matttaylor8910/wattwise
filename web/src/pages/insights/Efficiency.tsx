@@ -184,7 +184,7 @@ function Body({ c }: { c: Ctx }) {
           </div>
           <p className="sub" style={{ lineHeight: 1.45 }}>
             {net !== undefined && gross !== undefined && gross > net
-              ? `Net is what the car uses on the move. Gross adds what it spends standing still, which comes to about ${int(wh(gross - net))} ${eU} on top (${Math.round(((gross - net) / net) * 100)}% more) once it is spread over the ${fmt.km ? 'kilometres' : 'miles'} driven.`
+              ? `Net is what the car uses on the move. Gross adds what it spends standing still, which comes to about ${int(wh(gross - net))} ${eU} on top (${Math.round(((gross - net) / net) * 100)}% more) once it is spread over the ${fmt.km ? 'kilometers' : 'miles'} driven.`
               : 'Net is what the car uses on the move. Gross adds what it spends standing still: staying awake, Sentry and preconditioning.'}
             {t.effPct !== undefined ? ` At 100% of rated the car would go exactly as far as its range display says.` : ''}
           </p>
@@ -241,7 +241,7 @@ function Body({ c }: { c: Ctx }) {
 
 export default function Efficiency() {
   return (
-    <InsightPage title="Efficiency" need="any">
+    <InsightPage title="Efficiency" need="any" tracked>
       {(c) => <Body c={c} />}
     </InsightPage>
   );

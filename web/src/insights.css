@@ -500,3 +500,140 @@ a.story-link {
     font-size: 64px;
   }
 }
+
+/* ---------- Tablet and desktop (see the Layouts note in styles.css) ---------- */
+
+@media (min-width: 700px) {
+  /* Panels flow two to a row; a panel left on its own takes the row, so there is never a hole. */
+  .ins {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 16px;
+  }
+  .ins > * {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .ins > .card:not(.wide),
+  .ins > button.row {
+    flex-basis: calc(50% - 8px);
+  }
+  .ins > .how {
+    justify-content: flex-start;
+  }
+  .ins > .half {
+    flex-basis: calc(50% - 10px);
+  }
+  /* The year strip scales with its width; past this its labels grow oversized. */
+  .story-card.wide svg.chart {
+    max-width: 860px;
+  }
+
+  /* Long lists of rows read two across. Headings and anything that is not a row keep the full width. */
+  .rows2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 40px;
+  }
+  .rows2 > :not(.row) {
+    grid-column: 1 / -1;
+  }
+  .rows2 > .daysep + .row + .row {
+    border-top: 0;
+  }
+
+  /* Year in review: the hero across the top, cards two to a row. */
+  .story {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 16px;
+  }
+  .story > * {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .story > .story-card:not(.wide) {
+    flex-basis: calc(50% - 8px);
+  }
+  .story-hero {
+    padding: 32px 28px 28px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .ins,
+  .story {
+    gap: 20px;
+  }
+  .ins > .card:not(.wide),
+  .ins > button.row,
+  .story > .story-card:not(.wide) {
+    flex-basis: calc(50% - 10px);
+  }
+  .ins > .card,
+  .story-card {
+    padding: 20px;
+  }
+
+  /* Hub: the year across the top, then three to a row; Timeline closes the last row. */
+  .hubgrid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }
+  .hubgrid .hub {
+    display: contents;
+  }
+  .hubgrid > .hubcard.wide:first-child {
+    grid-column: 1 / -1;
+    padding: 20px;
+  }
+  .hubgrid > .hubnote {
+    grid-column: 1 / -1;
+  }
+  .hubgrid > .hubcard.wide:last-child {
+    grid-column: span 2;
+    justify-content: center;
+  }
+  .hubgrid .hub > :last-child:nth-child(odd) {
+    grid-column: auto;
+    min-height: 132px;
+  }
+  .hubcard {
+    padding: 18px;
+  }
+
+  .yearmonths {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 20px 18px;
+  }
+
+  /* One trip: figures and the list on the left, the map held in view on the right. */
+  .ins.trip {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    column-gap: 28px;
+    row-gap: 0;
+    align-items: start;
+  }
+  .ins.trip > * {
+    grid-column: 1;
+    margin-bottom: 16px;
+  }
+  .ins.trip > .how {
+    justify-self: start;
+  }
+  .ins.trip > .mapbox {
+    grid-column: 2;
+    grid-row: 1 / span 12;
+    position: sticky;
+    top: 24px;
+    /* !important: the component sets its phone height inline. */
+    height: min(680px, calc(100dvh - 190px)) !important;
+    margin-bottom: 0;
+  }
+  .ins.trip > .mapbox .iconbtn {
+    display: none;
+  }
+}

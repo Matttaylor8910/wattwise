@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Headline, InsightPage, Panel, RowIcon, Tag, periodPhrase, type Ctx } from '../../components/insights';
+import { Headline, InsightPage, Panel, RowIcon, Tag, isBare, periodPhrase, type Ctx } from '../../components/insights';
 import { Empty, Tile } from '../../components/ui';
 import { int } from '../../lib/format';
 import { arr, type Region } from '../../lib/statsTypes';
@@ -111,6 +111,7 @@ function Body({ c }: { c: Ctx }) {
   const maxVisits = Math.max(1, ...destinations.map((d) => d.visits ?? 0));
   const withYear = year === 'all';
   const mainCountry = regions[0]?.country;
+  const bare = isBare(c.vehicle, stats);
   const how = { id: 'visited' as const, n: stats.totals?.driveCount, unit: 'drives' };
 
   return (
@@ -118,15 +119,15 @@ function Body({ c }: { c: Ctx }) {
       <Headline
         value={regions.length ? int(regions.length) : '--'}
         unit={regions.length === 1 ? 'region' : 'regions'}
-        label={`states and provinces driven in, ${periodPhrase(year)}`}
+        label={`states and provinces ${bare ? 'charged in' : 'driven in'}, ${periodPhrase(year)}`}
       />
 
       <div className="grid2">
-        <Tile k="Farthest from home" value={far !== undefined ? `${fmt.dist(far)} ${fmt.dU}` : '--'} note={far !== undefined ? 'in a straight line' : 'needs a home place'} />
+        <Tile k="Farthest from home" value={far !== undefined ? `${fmt.dist(far)} ${fmt.dU}` : '--'} note={far !== undefined ? 'in a straight line' : bare ? 'not known for this car' : 'needs a home place'} />
         <Tile
           k={countries.length === 1 ? 'Country' : 'Countries'}
           value={countries.length ? (countries.length === 1 ? countryName(countries[0]) : int(countries.length)) : '--'}
-          note={countries.length > 1 ? countries.map(countryName).join(', ') : stats.totals?.uniqueCells ? `${int(stats.totals.uniqueCells)} distinct spots on the map` : 'driven in'}
+          note={countries.length > 1 ? countries.map(countryName).join(', ') : stats.totals?.uniqueCells ? `${int(stats.totals.uniqueCells)} distinct spots on the map` : bare ? 'charged in' : 'driven in'}
         />
       </div>
 
@@ -138,7 +139,7 @@ function Body({ c }: { c: Ctx }) {
       )}
 
       {regions.length > 0 && (
-        <Panel k="Regions" note="by drives" how={how} gap={0}>
+        <Panel k="Regions" note={bare ? 'from Supercharger sessions' : 'by drives'} how={bare ? undefined : how} gap={0}>
           <div className="col" style={{ marginTop: 6 }}>
             {regions.map((r, i) => {
               const n = r.drives ?? 0;
@@ -157,15 +158,17 @@ function Body({ c }: { c: Ctx }) {
                       {[r.country && r.country !== mainCountry ? countryName(r.country) : null, span].filter(Boolean).join(', ') || 'dates not recorded'}
                     </span>
                   </span>
-                  <span style={{ textAlign: 'right', flex: 'none' }}>
-                    <span className="n v">{int(n)}</span>
-                    <span className="sub soc">
-                      <span className="socbar" aria-hidden="true">
-                        <i style={{ left: 0, width: `${Math.max(4, (n / maxDrives) * 100)}%`, background: fresh ? 'var(--lime)' : i === 0 ? 'var(--blue)' : 'var(--muted)' }} />
+                  {!bare && (
+                    <span style={{ textAlign: 'right', flex: 'none' }}>
+                      <span className="n v">{int(n)}</span>
+                      <span className="sub soc">
+                        <span className="socbar" aria-hidden="true">
+                          <i style={{ left: 0, width: `${Math.max(4, (n / maxDrives) * 100)}%`, background: fresh ? 'var(--lime)' : i === 0 ? 'var(--blue)' : 'var(--muted)' }} />
+                        </span>
+                        {n === 1 ? 'drive' : 'drives'}
                       </span>
-                      {n === 1 ? 'drive' : 'drives'}
                     </span>
-                  </span>
+                  )}
                 </div>
               );
             })}

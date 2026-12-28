@@ -48,10 +48,10 @@ function Body({ c }: { c: Ctx }) {
       <Headline
         value={int(trips.length)}
         unit={trips.length === 1 ? 'trip' : 'trips'}
-        label={`${int(totalDays)} ${totalDays === 1 ? 'day' : 'days'} away${share !== null ? `, ${share}% of all ${fmt.km ? 'kilometres' : 'miles'}` : ''}`}
+        label={`${int(totalDays)} ${totalDays === 1 ? 'day' : 'days'} away${share !== null ? `, ${share}% of all ${fmt.km ? 'kilometers' : 'miles'}` : ''}`}
         right={{ value: `${fmt.dist(totalMi)} ${fmt.dU}`, label: 'on the road' }}
       />
-      <div className="col">
+      <div className="col rows2">
         {trips.map((t, i) => {
           const yr = t.startDay!.slice(0, 4);
           const newYear = i === 0 || trips[i - 1].startDay!.slice(0, 4) !== yr;
@@ -99,7 +99,7 @@ function Body({ c }: { c: Ctx }) {
 
 export default function Trips() {
   return (
-    <InsightPage title="Trips" need="lifetime">
+    <InsightPage title="Trips" need="lifetime" tracked>
       {(c) => <Body c={c} />}
     </InsightPage>
   );

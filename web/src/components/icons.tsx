@@ -85,7 +85,7 @@ const PATHS: Record<string, ReactNode> = {
   expand: <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />,
   share: <path d="M12 15V3M8 7l4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" />,
   plus: <path d="M12 5v14M5 12h14" />,
-  tyre: (
+  tire: (
     <>
       <circle cx="12" cy="12" r="9" />
       <circle cx="12" cy="12" r="3.5" />

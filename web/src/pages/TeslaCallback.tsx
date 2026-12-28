@@ -37,7 +37,7 @@ export default function TeslaCallback() {
     if (denied || !code || !state) {
       setResult({
         ok: false,
-        message: denied === 'access_denied' || denied === 'login_cancelled' ? 'You cancelled the Tesla sign-in. Nothing was changed.' : denied ? 'Tesla reported a problem with the sign-in. Try connecting again.' : 'This link is missing its sign-in code. Start again from Settings.',
+        message: denied === 'access_denied' || denied === 'login_cancelled' ? 'You canceled the Tesla sign-in. Nothing was changed.' : denied ? 'Tesla reported a problem with the sign-in. Try connecting again.' : 'This link is missing its sign-in code. Start again from Settings.',
       });
       return;
     }

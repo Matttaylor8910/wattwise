@@ -1,5 +1,6 @@
 import { ColumnKey, Columns, LineChart, SrTable, type Col, type LineSeries } from '../../components/insightCharts';
-import { Headline, InsightPage, KV, Panel, RowIcon, coverageNote, periodPhrase, type Ctx } from '../../components/insights';
+import { HISTORY_ONLY } from '../../lib/layout';
+import { Headline, InsightPage, KV, Panel, RowIcon, coverageNote, isBare, periodPhrase, type Ctx } from '../../components/insights';
 import { Empty } from '../../components/ui';
 import { int, money, one } from '../../lib/format';
 import { arr, isThin, num } from '../../lib/statsTypes';
@@ -42,6 +43,7 @@ function Body({ c }: { c: Ctx }) {
 
   // Days with any charging are only countable from a year's calendar; otherwise sessions are the yardstick.
   const chargeDays = stats.calendar ? Object.values(stats.calendar).filter((d) => (d?.kwh ?? 0) > 0).length : 0;
+  const billsOnly = isBare(c.vehicle, stats) && !startCols.length && !endCols.length;
   const above = num(ch.daysEndedAbove90);
   const full = num(ch.sessionsToFull);
 
@@ -83,7 +85,7 @@ function Body({ c }: { c: Ctx }) {
         value={int(t.energyAddedKwh ?? 0)}
         unit="kWh"
         label={`over ${plural(sessions, 'session')}, ${phrase}${t.topUpCount ? `, ${plural(t.topUpCount, 'top-up')} included` : ''}`}
-        right={acShare !== null ? { value: `${Math.round(acShare)}%`, label: 'from AC', color: 'var(--blue)' } : undefined}
+        right={acShare !== null && !isBare(c.vehicle, stats) ? { value: `${Math.round(acShare)}%`, label: 'from AC', color: 'var(--blue)' } : undefined}
       />
 
       {(startCols.length > 0 || endCols.length > 0) && (
@@ -110,7 +112,13 @@ function Body({ c }: { c: Ctx }) {
         </Panel>
       )}
 
-      {(above !== undefined || full !== undefined) && (
+      {billsOnly ? (
+        <Panel wide k="Battery levels">
+          <p className="sub" style={{ lineHeight: 1.5 }}>
+            {HISTORY_ONLY}. Tesla's bills give energy, time and cost, not the battery level, so where charges started and ended is not known.
+          </p>
+        </Panel>
+      ) : (above !== undefined || full !== undefined) && (
         <Panel k="Charging high" how={{ id: 'above90', n: chargeDays || real || undefined, unit: chargeDays ? 'days with a charge' : 'sessions' }}>
           <div className="grid2">
             {above !== undefined && (

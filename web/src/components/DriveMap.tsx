@@ -57,7 +57,7 @@ export default function DriveMap({ polyline }: { polyline: string }) {
 
   if (coords.length < 2) return null;
   return (
-    <div className="card mapbox" style={{ padding: 0, height: big ? 'min(62dvh, 460px)' : 200, transition: 'height 0.2s' }}>
+    <div className="card mapbox" style={{ padding: 0, height: big ? 'min(62dvh, 460px)' : 'var(--map-h, 200px)', transition: 'height 0.2s' }}>
       <div ref={host} role="img" aria-label="Approximate route of this drive" style={{ position: 'absolute', inset: 0 }} />
       <button
         className="iconbtn glass"

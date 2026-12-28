@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { chartHeight } from '../lib/layout';
 
 /**
  * Chart primitives for Insights, hand-rolled in the same style as components/charts.tsx.
@@ -36,7 +37,7 @@ export interface Col {
   label?: string;
   /** null = no data for this slot (never drawn as zero). */
   value: number | null;
-  /** Too few samples to trust: drawn hatched and grey. */
+  /** Too few samples to trust: drawn hatched and gray. */
   thin?: boolean;
   /** Full sentence for the readout and for screen readers, e.g. "40 to 50 mph: 312 Wh/mi over 41 drives". */
   title: string;
@@ -47,7 +48,7 @@ export interface Col {
 
 export function Columns({
   cols,
-  height = 104,
+  height: designed = 104,
   color = 'var(--bar)',
   label,
   summary,
@@ -67,6 +68,8 @@ export function Columns({
   min?: number;
 }) {
   const [sel, setSel] = useState<string | null>(null);
+  const [ref, w] = useWidth();
+  const height = chartHeight(designed, w);
   const vals = cols.map((c) => c.value).filter((v): v is number => v !== null);
   const max = Math.max(min + 1e-9, ...vals);
   const g = gap ?? (cols.length > 16 ? 3 : cols.length > 10 ? 5 : 8);
@@ -84,7 +87,7 @@ export function Columns({
     : '';
 
   return (
-    <div>
+    <div ref={ref}>
       <Readout>{picked ? picked.title : summary}</Readout>
       <div className="cols" role="group" aria-label={label} style={{ gridTemplateColumns: grid, gap: g, height }} onPointerLeave={(e) => e.pointerType === 'mouse' && setSel(null)}>
         {cols.map((c) => {
@@ -410,7 +413,7 @@ function niceStep(span: number, target = 3): number {
 export function LineChart({
   series,
   band,
-  height = 150,
+  height: designed = 150,
   yMin,
   yMax,
   xMin,
@@ -441,6 +444,7 @@ export function LineChart({
   legend?: boolean;
 }) {
   const [ref, w] = useWidth();
+  const height = chartHeight(designed, w);
   const [at, setAt] = useState<number | null>(null);
   const svg = useRef<SVGSVGElement>(null);
   const top = 12;
@@ -530,7 +534,7 @@ export function LineChart({
             </g>
           );
         })}
-        {/* Labels go on top of the data, with a halo in the card colour so a line passing behind stays readable. */}
+        {/* Labels go on top of the data, with a halo in the card color so a line passing behind stays readable. */}
         {geo.grid.map((g, i) => (
           <text key={g} x={i === 0 ? 0 : w} y={geo.y(g) - 4} fontSize="11" fill="var(--muted)" textAnchor={i === 0 ? 'start' : 'end'} stroke="var(--surface)" strokeWidth="4" strokeLinejoin="round" paintOrder="stroke">
             {yFormat(g)}

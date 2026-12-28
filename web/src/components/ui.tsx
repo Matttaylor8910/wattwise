@@ -6,7 +6,7 @@ import { Icon, type IconName } from './icons';
 
 /* ---------- Tab bar ---------- */
 
-const TABS: { to: string; label: string; icon: IconName }[] = [
+export const TABS: { to: string; label: string; icon: IconName }[] = [
   { to: '/', label: 'Garage', icon: 'garage' },
   { to: '/drives', label: 'Drives', icon: 'drives' },
   { to: '/map', label: 'Map', icon: 'map' },
@@ -266,7 +266,7 @@ export function FilterButton({ withYear = true }: { withYear?: boolean }) {
   const yearText = year === 'all' ? 'All time' : year;
   return (
     <>
-      <button className="pill filter" onClick={() => setOpen(true)} aria-haspopup="dialog">
+      <button className="pill filter" style={{ minWidth: 0, flex: '0 1 auto' }} onClick={() => setOpen(true)} aria-haspopup="dialog">
         <span className="trunc" style={{ maxWidth: 150 }}>
           {vehicle.name}
           {withYear && year !== null ? `, ${yearText}` : ''}

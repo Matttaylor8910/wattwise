@@ -277,7 +277,7 @@ export interface SoftwareDoc {
 export const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 export const arr = <T>(v: T[] | undefined | null): T[] => (Array.isArray(v) ? v : []);
 
-/** Buckets with fewer samples than this are drawn greyed and labelled as thin. */
+/** Buckets with fewer samples than this are drawn grayed and labeled as thin. */
 export const THIN_N = 5;
 export const isThin = (n: number | undefined, min = THIN_N): boolean => (n ?? 0) < min;
 

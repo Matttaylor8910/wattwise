@@ -1,6 +1,7 @@
 import { useParams } from 'react-router';
 import { SeriesChart } from '../components/charts';
 import { LineChart, type LineSeries } from '../components/insightCharts';
+import { Icon } from '../components/icons';
 import { How } from '../components/insights';
 import { Empty, Sk, Stat, Tile } from '../components/ui';
 import { money, one } from '../lib/format';
@@ -104,6 +105,9 @@ export default function ChargeDetail() {
   const color = dc ? 'var(--lime)' : 'var(--blue)';
 
   const curve = dc ? sessionCurve(c, life) : null;
+  // Rebuilt from a Tesla bill: time, place, energy and cost are known; battery levels and power never were.
+  const billOnly = c.source === 'tesla' || (c.costSource === 'tesla' && c.startBattery === undefined && c.endBattery === undefined && !s?.power?.length);
+  const hasLevels = c.startBattery !== undefined && c.endBattery !== undefined;
 
   return (
     <div className="page fade">
@@ -122,7 +126,11 @@ export default function ChargeDetail() {
       <div className="grid3">
         <Stat size={26} value={one(c.energyAddedKwh)} label="kWh added" />
         <Stat size={26} value={duration(c.durationS).replace(' min', 'm').replace(' h', 'h') || '--'} label="duration" />
-        <Stat size={26} value={maxKw !== undefined ? one(maxKw).replace(/\.0$/, '') : '--'} label="kW peak" />
+        {maxKw === undefined && avgKw !== undefined ? (
+          <Stat size={26} value={one(avgKw).replace(/\.0$/, '')} label="kW average" />
+        ) : (
+          <Stat size={26} value={maxKw !== undefined ? one(maxKw).replace(/\.0$/, '') : '--'} label="kW peak" />
+        )}
       </div>
 
       {s?.t && s.power && s.power.length >= 2 && (
@@ -174,12 +182,21 @@ export default function ChargeDetail() {
         />
       )}
 
+      {billOnly && (
+        <div className="card notice sub">
+          <Icon name="info" size={18} color="var(--blue)" />
+          <span>Rebuilt from a Tesla bill. The time, place, energy and cost are known; battery levels and the charging curve were never recorded for this session.</span>
+        </div>
+      )}
+
       <div className="grid2">
-        <Tile
-          k="Battery"
-          value={c.startBattery !== undefined && c.endBattery !== undefined ? `${Math.round(c.startBattery)} to ${Math.round(c.endBattery)}%` : '--'}
-          note={added !== undefined ? `${fmt.dist(Math.max(0, added))} rated ${fmt.km ? 'km' : 'miles'} added` : c.chargeLimitSoc !== undefined ? `limit ${c.chargeLimitSoc}%` : 'range not recorded'}
-        />
+        {(hasLevels || !billOnly) && (
+          <Tile
+            k="Battery"
+            value={hasLevels ? `${Math.round(c.startBattery!)} to ${Math.round(c.endBattery!)}%` : '--'}
+            note={added !== undefined ? `${fmt.dist(Math.max(0, added))} rated ${fmt.km ? 'km' : 'miles'} added` : c.chargeLimitSoc !== undefined ? `limit ${c.chargeLimitSoc}%` : 'range not recorded'}
+          />
+        )}
         <Tile
           k="Cost"
           value={hasCost ? money(c.cost) : 'Not recorded'}
@@ -193,7 +210,7 @@ export default function ChargeDetail() {
           />
         )}
         <Tile k="Type" value={dc ? 'Fast (DC)' : 'AC'} note={c.fastChargerType || (dc ? 'direct current' : 'home or destination')} />
-        {avgKw !== undefined && <Tile k="Average" value={`${one(avgKw)} kW`} note={c.odometerMi !== undefined ? `at ${fmt.dist(c.odometerMi)} ${fmt.dU}` : 'over the session'} />}
+        {avgKw !== undefined && maxKw !== undefined && <Tile k="Average" value={`${one(avgKw)} kW`} note={c.odometerMi !== undefined ? `at ${fmt.dist(c.odometerMi)} ${fmt.dU}` : 'over the session'} />}
       </div>
     </div>
   );

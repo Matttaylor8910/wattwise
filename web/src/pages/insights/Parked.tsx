@@ -109,7 +109,7 @@ function Body({ c }: { c: Ctx }) {
       )}
 
       {chart && chart.cols.length > 1 && (
-        <Panel k={`${fmt.km ? 'Kilometres' : 'Miles'} lost a day, by month`} how={how}>
+        <Panel k={`${fmt.km ? 'Kilometers' : 'Miles'} lost a day, by month`} how={how}>
           <Columns
             cols={chart.cols}
             color="var(--amber)"
@@ -122,7 +122,7 @@ function Body({ c }: { c: Ctx }) {
       )}
       {(!chart || chart.cols.length <= 1) && hasHeadline && <How {...how} />}
 
-      <section className="col" aria-label="Recent parked stretches">
+      <section className="col rows2" aria-label="Recent parked stretches">
         <div className="between" style={{ paddingBottom: 8, minHeight: 44 }}>
           <h2 className="k">Recent parked stretches</h2>
           {gaps.length > 0 && <span className="sub">latest {int(gaps.length)}, any year</span>}
@@ -184,5 +184,5 @@ function Body({ c }: { c: Ctx }) {
 }
 
 export default function Parked() {
-  return <InsightPage title="Parked loss">{(c) => <Body c={c} />}</InsightPage>;
+  return <InsightPage title="Parked loss" tracked>{(c) => <Body c={c} />}</InsightPage>;
 }

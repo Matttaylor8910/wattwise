@@ -2,6 +2,7 @@ import { Columns, HeatGrid, HeatKey, LineChart, RGB, type Col } from '../../comp
 import { Headline, InsightPage, KV, Panel, periodPhrase, round2, type Ctx } from '../../components/insights';
 import { Empty } from '../../components/ui';
 import { int } from '../../lib/format';
+import { HISTORY_ONLY } from '../../lib/layout';
 import { arr, grid7x24, num } from '../../lib/statsTypes';
 import { WEEKDAYS, hourLabel, monthLabel } from '../../lib/time';
 
@@ -96,13 +97,13 @@ function Body({ stats, life, fmt, year, vehicle }: Ctx) {
       {busiest >= 0 && (
         <Headline
           value={`${WEEKDAYS[busiest]}s`}
-          label={`carry the most ${fmt.km ? 'kilometres' : 'miles'}, ${phrase}`}
-          right={weekend !== null ? { value: `${Math.round(weekend)}%`, label: 'at weekends' } : undefined}
+          label={`carry the most ${fmt.km ? 'kilometers' : 'miles'}, ${phrase}`}
+          right={weekend !== null ? { value: `${Math.round(weekend)}%`, label: 'on weekends' } : undefined}
         />
       )}
 
       {hasWd && (
-        <Panel k={`${fmt.km ? 'Kilometres' : 'Miles'} by weekday`} note={`${fmt.dist(totalWd)} ${fmt.dU}`}>
+        <Panel k={`${fmt.km ? 'Kilometers' : 'Miles'} by weekday`} note={`${fmt.dist(totalWd)} ${fmt.dU}`}>
           <Columns cols={wdCols} height={88} label={`Distance driven on each day of the week, ${phrase}`} summary={`${WEEKDAYS[busiest]}s: ${fmt.dist(maxWd)} ${fmt.dU}`} />
         </Panel>
       )}
@@ -111,7 +112,7 @@ function Body({ stats, life, fmt, year, vehicle }: Ctx) {
         <StartsGrid k="When drives start" rows={drives} rgb={RGB.lime} noun={['drive', 'drives']} how />
       ) : (
         <Panel k="When drives start">
-          <p className="sub">No data {phrase}.</p>
+          <p className="sub">{vehicle.historyOnly ? `${HISTORY_ONLY}, so there are no drive times.` : `No data ${phrase}.`}</p>
         </Panel>
       )}
 

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { chartHeight } from '../lib/layout';
 
 function useWidth(): [(el: HTMLElement | null) => void, number] {
   const [el, setEl] = useState<HTMLElement | null>(null);
@@ -25,12 +26,14 @@ export interface Bar {
   highlight?: boolean;
 }
 
-export function Bars({ bars, height = 96, color = 'var(--bar)', highlight = 'var(--lime)', label }: { bars: Bar[]; height?: number; color?: string; highlight?: string; label: string }) {
+export function Bars({ bars, height: designed = 96, color = 'var(--bar)', highlight = 'var(--lime)', label }: { bars: Bar[]; height?: number; color?: string; highlight?: string; label: string }) {
+  const [ref, w] = useWidth();
+  const height = chartHeight(designed, w);
   const max = Math.max(1, ...bars.map((b) => b.value));
   const gap = bars.length > 10 ? 6 : 8;
   const cols = `repeat(${bars.length}, minmax(0, 1fr))`;
   return (
-    <div role="img" aria-label={`${label}. ${bars.map((b) => b.title).join('. ')}`}>
+    <div ref={ref} role="img" aria-label={`${label}. ${bars.map((b) => b.title).join('. ')}`}>
       <div className="bars" style={{ gridTemplateColumns: cols, gap, height }}>
         {bars.map((b) => (
           <div key={b.key} title={b.title}>
@@ -67,8 +70,9 @@ interface SeriesProps {
   aria: string;
 }
 
-export function SeriesChart({ title, summary, t, v, color, height = 72, min, max, value, time, aria }: SeriesProps) {
+export function SeriesChart({ title, summary, t, v, color, height: designed = 72, min, max, value, time, aria }: SeriesProps) {
   const [ref, w] = useWidth();
+  const height = chartHeight(designed, w);
   const [at, setAt] = useState<number | null>(null);
   const svg = useRef<SVGSVGElement>(null);
   const n = Math.min(t.length, v.length);
@@ -162,9 +166,9 @@ export function RangeLine({ points, aria, format, monthText }: { points: RangePo
   const [ref, w] = useWidth();
   const [at, setAt] = useState<number | null>(null);
   const svg = useRef<SVGSVGElement>(null);
-  const H = 146;
+  const H = chartHeight(146, w);
   const top = 16;
-  const bottom = 126;
+  const bottom = H - 20;
 
   const geo = useMemo(() => {
     if (!points.length) return null;
@@ -210,7 +214,7 @@ export function RangeLine({ points, aria, format, monthText }: { points: RangePo
       if (last > 0 && points.length > 1) years.push({ x: x(last), label: short(points[points.length - 1].month) });
     }
     return { x, y, solid, dashed, grid, years, lo, hi };
-  }, [points, w]);
+  }, [points, w, bottom]);
 
   if (!geo) return null;
   const lastPt = points[points.length - 1];

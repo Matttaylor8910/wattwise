@@ -57,6 +57,8 @@ export interface Vehicle {
   activitySince?: Timestamp;
   linked?: boolean;
   sold?: boolean;
+  /** Known only from Tesla's bills: Supercharger sessions and estimated routes, no drives, never tracked. */
+  historyOnly?: boolean;
   live?: Live;
   totals?: Totals;
   range100?: { firstMi?: number; firstMonth?: string; latestMi?: number; latestMonth?: string };
@@ -112,6 +114,8 @@ export interface Charge {
   place?: string;
   odometerMi?: number;
   series?: { t?: number[]; power?: number[]; battery?: number[] };
+  /** 'tesla' = rebuilt from a Tesla bill: no battery levels, range, power or series. */
+  source?: 'teslascope' | 'live' | 'tesla';
 }
 
 export interface Split {

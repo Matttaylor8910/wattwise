@@ -3,12 +3,15 @@ import { Link } from 'react-router';
 import { Icon } from '../components/icons';
 import { Spinner } from '../components/ui';
 import { int } from '../lib/format';
+import { DESKTOP, HISTORY_ONLY, matches } from '../lib/layout';
 import { createMap, maplibregl } from '../lib/mapstyle';
 import { allBounds, loadRoutes, planYears, usualBounds, type MapRoute, type YearPlan } from '../lib/routes';
 import { monthKey, monthLabel, toDate } from '../lib/time';
 import { useData, vehicleLabel } from '../state/data';
 
 const PAD = { top: 150, bottom: 190, left: 28, right: 28 };
+/** On desktop the filters and totals sit in a side panel, so nothing floats over the map. */
+const PAD_WIDE = { top: 56, bottom: 56, left: 56, right: 56 };
 const layerId = (vin: string, year: number) => `routes-${vin}-${year}`;
 
 type View = 'usual' | 'everywhere';
@@ -138,7 +141,7 @@ export default function MapPage() {
       if (!map || !visibleRoutes.length) return false;
       const b = which === 'usual' ? usualBounds(visibleRoutes) : allBounds(visibleRoutes);
       if (!b) return false;
-      map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: PAD, maxZoom: 13.5, duration: animate ? 700 : 0 });
+      map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: matches(DESKTOP) ? PAD_WIDE : PAD, maxZoom: 13.5, duration: animate ? 700 : 0 });
       return true;
     },
     [visibleRoutes],
@@ -217,6 +220,13 @@ export default function MapPage() {
     return { mi: recorded.reduce((s, r) => s + r.mi, 0), drives: recorded.length, when: `in ${year}` };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [year, who, vehicles, visibleRoutes, tz]);
+  /** Estimated legs between Supercharger stops: drawn in blue, never part of the totals. */
+  const est = useMemo(() => {
+    const legs = visibleRoutes.filter((r) => r.est);
+    return { n: legs.length, mi: legs.reduce((s, r) => s + (r.mi || 0), 0) };
+  }, [visibleRoutes]);
+  /** Nothing recorded to count, only estimated legs: a car known from its Supercharger bills. */
+  const estOnly = est.n > 0 && !totals.drives;
 
   const pickWho = (v: string) => {
     needFrame.current = true;
@@ -232,8 +242,9 @@ export default function MapPage() {
         <div ref={host} role="application" aria-label="Map of every recorded route" style={{ position: 'absolute', inset: 0 }} />
       </div>
 
-      <div className="floating" style={{ top: 0, background: 'linear-gradient(rgba(12,13,15,0.92), rgba(12,13,15,0.6) 70%, transparent)', paddingBottom: 28 }}>
-        <div style={{ paddingTop: 'calc(20px + var(--sat))' }}>
+      <div className="mappanel">
+      <div className="floating top">
+        <div>
           <div className="between" style={{ minHeight: 44 }}>
             <h1 className="h1">Map</h1>
             {loading && (
@@ -243,7 +254,7 @@ export default function MapPage() {
               </span>
             )}
           </div>
-          <div className="pills" style={{ marginTop: 12, pointerEvents: 'auto' }} role="group" aria-label="Filters">
+          <div className="pills" role="group" aria-label="Filters">
             {vehicles.length > 1 && (
               <button className={who === 'all' ? 'chip on' : 'chip'} aria-pressed={who === 'all'} onClick={() => pickWho('all')}>
                 All
@@ -277,7 +288,7 @@ export default function MapPage() {
         </div>
       </div>
 
-      <div className="floating" style={{ bottom: 12 }}>
+      <div className="floating bottom">
         <div className="col" style={{ gap: 10 }}>
           {picked ? (
             <div className="glass between" style={{ padding: 14 }} role="status">
@@ -309,7 +320,11 @@ export default function MapPage() {
                     {progress.failed ? "Couldn't load routes" : 'No routes yet'}
                   </div>
                   <div className="sub" style={{ lineHeight: 1.45 }}>
-                    {progress.failed ? 'Check your connection and open the map again.' : 'Every drive is drawn here once it has been imported or recorded.'}
+                    {progress.failed
+                      ? 'Check your connection and open the map again.'
+                      : shownVehicles.length === 1 && shownVehicles[0].historyOnly
+                        ? `${HISTORY_ONLY}, and no routes between them have been estimated yet.`
+                        : 'Every drive is drawn here once it has been imported or recorded.'}
                   </div>
                 </>
               ) : (
@@ -318,30 +333,39 @@ export default function MapPage() {
                     <div style={{ display: 'flex', gap: 22 }}>
                       <div>
                         <div className="n" style={{ fontSize: 26 }}>
-                          {fmt.dist(totals.mi)}
+                          {estOnly ? `~${fmt.dist(est.mi)}` : fmt.dist(totals.mi)}
                         </div>
-                        <div className="sub">{fmt.km ? 'kilometres' : 'miles'}</div>
+                        <div className="sub">{estOnly ? `estimated ${fmt.dU}` : fmt.km ? 'kilometers' : 'miles'}</div>
                       </div>
                       <div>
                         <div className="n" style={{ fontSize: 26 }}>
-                          {int(totals.drives)}
+                          {int(estOnly ? est.n : totals.drives)}
                         </div>
-                        <div className="sub">drives</div>
+                        <div className="sub">{estOnly ? (est.n === 1 ? 'leg' : 'legs') : 'drives'}</div>
                       </div>
                     </div>
                     <div className="sub" style={{ textAlign: 'right' }}>
                       {totals.when}
                     </div>
                   </div>
-                  <div className="sub" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span aria-hidden="true" style={{ width: 44, height: 4, borderRadius: 2, flex: 'none', background: 'linear-gradient(90deg, rgba(200,241,53,0.25), #C8F135)' }} />
-                    Brighter roads are driven more often. Tap a route to open it.
-                  </div>
+                  {!estOnly && (
+                    <div className="sub" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span aria-hidden="true" style={{ width: 44, height: 4, borderRadius: 2, flex: 'none', background: 'linear-gradient(90deg, rgba(200,241,53,0.25), #C8F135)' }} />
+                      Brighter roads are driven more often. Tap a route to open it.
+                    </div>
+                  )}
+                  {est.n > 0 && (
+                    <div className="sub" style={{ display: 'flex', alignItems: 'center', gap: 8, lineHeight: 1.4 }}>
+                      <span aria-hidden="true" style={{ width: 44, height: 4, borderRadius: 2, flex: 'none', background: '#6FB1FF' }} />
+                      {estOnly ? 'Estimated between Supercharger stops. No drives were recorded for this car.' : `Blue is estimated between Supercharger stops${est.n ? `, ${int(est.n)} ${est.n === 1 ? 'leg' : 'legs'}` : ''}, and not in the totals.`}
+                    </div>
+                  )}
                 </>
               )}
             </div>
           )}
         </div>
+      </div>
       </div>
     </div>
   );

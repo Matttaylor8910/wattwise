@@ -30,7 +30,7 @@ const FALLBACK: StyleSpecification = {
 
 const DROP = /^(road_oneway|railway|aeroway|building|landcover_wood|landcover_ice|landcover_glacier|highway_path|road_pier|road_area_pier|place_other|water_name)/;
 
-/** Quietens the basemap so it sits behind the routes: app ground colour, dimmer roads and labels, no clutter. */
+/** Quiets the basemap so it sits behind the routes: app ground color, dimmer roads and labels, no clutter. */
 function restyle(style: StyleSpecification): StyleSpecification {
   const layers: LayerSpecification[] = [];
   for (const layer of style.layers) {

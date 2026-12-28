@@ -1,11 +1,12 @@
 import { orderBy, where, Timestamp } from 'firebase/firestore';
 import { useMemo } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, NavLink, useSearchParams } from 'react-router';
 import { Bars } from '../components/charts';
 import { Icon, type IconName } from '../components/icons';
 import { Empty, FilterButton, ListSkeleton, Sk, Stat, useYear } from '../components/ui';
 import { int, placeLine } from '../lib/format';
 import { useCollection, useInView, useMonthly, usePaged } from '../lib/hooks';
+import { HISTORY_ONLY } from '../lib/layout';
 import { gapNote, inYear, slots, sum } from '../lib/stats';
 import { addDays, clock, dayFull, dayKey, dayLabel, dayStart, duration, monthKey } from '../lib/time';
 import type { Drive } from '../lib/types';
@@ -37,6 +38,8 @@ export default function Drives() {
   const thisMonth = monthKey(now, tz);
 
   const total = useMemo(() => sum(inYear(months, year)), [months, year]);
+  const estRoutes = useMemo(() => months.reduce((a, m) => a + (m.estRouteCount ?? 0), 0), [months]);
+  const bare = !!vehicle?.historyOnly && total.driveCount === 0;
   const chart = useMemo(() => {
     if (year === null) return null;
     const all = slots(months, year, thisMonth);
@@ -77,6 +80,17 @@ export default function Drives() {
         </>
       ) : !vehicle ? (
         <Empty title="No cars yet">Connect Tesla in Settings, or wait for the import to finish.</Empty>
+      ) : vehicle.historyOnly && total.driveCount === 0 ? (
+        <Empty
+          title="No drives for this car"
+          action={
+            <Link to="/charging" className="btn small">
+              See its charging
+            </Link>
+          }
+        >
+          {HISTORY_ONLY}. {vehicle.name} was never tracked, so there are no drives to list.{estRoutes > 0 ? ` The map shows ${int(estRoutes)} estimated ${estRoutes === 1 ? 'route' : 'routes'} between its charging stops.` : ''}
+        </Empty>
       ) : day ? (
         <div className="card between" style={{ gap: 12 }}>
           <div style={{ minWidth: 0 }}>
@@ -110,14 +124,14 @@ export default function Drives() {
       ) : (
         <>
           <div className="grid3">
-            <Stat value={fmt.dist(total.distanceMi)} label={fmt.km ? 'kilometres' : 'miles'} />
+            <Stat value={fmt.dist(total.distanceMi)} label={fmt.km ? 'kilometers' : 'miles'} />
             <Stat value={int(total.driveCount)} label="drives" />
             <Stat value={total.driveCount ? fmt.dist1(total.distanceMi / total.driveCount) : '--'} label={`${fmt.dU} per drive`} />
           </div>
           {chart && chart.bars.length > 1 && (
             <div className="card col" style={{ gap: 12 }}>
               <div className="between baseline">
-                <span className="k">{year === 'all' ? `${fmt.km ? 'Kilometres' : 'Miles'} by year` : `${fmt.km ? 'Kilometres' : 'Miles'} by month`}</span>
+                <span className="k">{year === 'all' ? `${fmt.km ? 'Kilometers' : 'Miles'} by year` : `${fmt.km ? 'Kilometers' : 'Miles'} by month`}</span>
                 <span className="sub">{chart.peak}</span>
               </div>
               <Bars bars={chart.bars} label={`Distance driven ${year === 'all' ? 'each year' : `each month of ${year}`}`} />
@@ -127,7 +141,7 @@ export default function Drives() {
         </>
       )}
 
-      {vehicle && (
+      {vehicle && !(bare && !groups.length) && (
         <div className="col">
           {groups.map((g, gi) => {
             const partial = gi === groups.length - 1 && paged.more;
@@ -194,7 +208,7 @@ function DriveRow({ d, vin }: { d: Drive; vin: string }) {
   const from = d.startBattery !== undefined ? Math.max(0, Math.min(100, d.startBattery)) : undefined;
   const to = d.endBattery !== undefined ? Math.max(0, Math.min(100, d.endBattery)) : undefined;
   return (
-    <Link className="row" to={`/drives/${vin}/${d.id}`}>
+    <NavLink className={({ isActive }) => (isActive ? 'row on' : 'row')} to={`/drives/${vin}/${d.id}`}>
       <span className={`ricon${b.cls}`} aria-hidden="true">
         <Icon name={b.icon} size={18} />
       </span>
@@ -224,6 +238,6 @@ function DriveRow({ d, vin }: { d: Drive; vin: string }) {
           </span>
         )}
       </span>
-    </Link>
+    </NavLink>
   );
 }

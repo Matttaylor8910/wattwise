@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, NavLink } from 'react-router';
 import { Bars } from '../components/charts';
 import { Icon } from '../components/icons';
 import { Empty, FilterButton, ListSkeleton, Sk, Switch, useYear } from '../components/ui';
@@ -203,7 +203,7 @@ export default function Charging() {
                 {newDay && (
                   <h3 className="daysep k">{dayLabel(day, tz, now)}</h3>
                 )}
-                <Link className="row" to={`/charging/${vehicle.vin}/${c.id}`}>
+                <NavLink className={({ isActive }) => (isActive ? 'row on' : 'row')} to={`/charging/${vehicle.vin}/${c.id}`}>
                   <span className={dc ? 'ricon dc' : 'ricon ac'} aria-hidden="true">
                     <Icon name={dc ? 'bolt' : 'plug'} size={18} />
                   </span>
@@ -228,7 +228,7 @@ export default function Charging() {
                       </span>
                     )}
                   </span>
-                </Link>
+                </NavLink>
               </Fragment>
             );
           })}

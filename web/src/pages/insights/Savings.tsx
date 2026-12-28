@@ -104,7 +104,7 @@ function Body({ stats, fmt, year, vehicle }: Ctx) {
           <ComparisonRows />
         </div>
         <p className="sub" style={{ lineHeight: 1.45 }}>
-          These are yours to change and apply to every car and period. Fuel only: insurance, servicing and tyres are not counted on either side.
+          These are yours to change and apply to every car and period. Fuel only: insurance, servicing and tires are not counted on either side.
         </p>
       </section>
     </>
@@ -112,5 +112,5 @@ function Body({ stats, fmt, year, vehicle }: Ctx) {
 }
 
 export default function Savings() {
-  return <InsightPage title="Savings">{(ctx) => <Body {...ctx} />}</InsightPage>;
+  return <InsightPage title="Savings" tracked>{(ctx) => <Body {...ctx} />}</InsightPage>;
 }

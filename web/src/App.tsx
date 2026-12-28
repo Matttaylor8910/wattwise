@@ -1,5 +1,7 @@
 import { Suspense, lazy, useEffect } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router';
+import Sidebar from './components/Sidebar';
+import Split from './components/Split';
 import { ErrorBoundary, Sk, TabBar, Toasts, toast } from './components/ui';
 import { onNotificationNavigate, usePwa } from './lib/pwa';
 import Garage from './pages/Garage';
@@ -52,7 +54,8 @@ function Shell({ tabs = true }: { tabs?: boolean }) {
   }, [pathname]);
   return (
     <>
-      <main className="app">
+      <Sidebar />
+      <main className={tabs ? 'app' : 'app app-narrow'}>
         <ErrorBoundary resetKey={pathname}>
           <Suspense fallback={<PageSkeleton />}>
             <Outlet />
@@ -88,11 +91,13 @@ export default function App() {
         <Routes>
           <Route element={<Shell />}>
             <Route index element={<Garage />} />
-            <Route path="drives" element={<Drives />} />
-            <Route path="drives/:vin/:id" element={<DriveDetail />} />
+            <Route path="drives" element={<Split list={<Drives />} sub="drives" icon="drives" title="Pick a drive" hint="Choose a drive from the list to see its route, speed and battery." />}>
+              <Route path=":vin/:id" element={<DriveDetail />} />
+            </Route>
             <Route path="map" element={<MapPage />} />
-            <Route path="charging" element={<Charging />} />
-            <Route path="charging/:vin/:id" element={<ChargeDetail />} />
+            <Route path="charging" element={<Split list={<Charging />} sub="charges" icon="bolt" title="Pick a session" hint="Choose a charging session from the list to see its power, cost and battery." />}>
+              <Route path=":vin/:id" element={<ChargeDetail />} />
+            </Route>
             <Route path="battery" element={<Battery />} />
             <Route path="insights/battery" element={<Battery />} />
             <Route path="insights" element={<InsHub />} />

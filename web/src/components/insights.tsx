@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import '../insights.css';
 import { EXPLAIN, type ExplainId } from '../lib/explain';
 import { int, type Fmt } from '../lib/format';
 import { useDoc, type DocState } from '../lib/hooks';
+import { HISTORY_ONLY } from '../lib/layout';
 import { yearsOf, type StatsDoc } from '../lib/statsTypes';
 import { dateShort, dayKey, toDate } from '../lib/time';
 import type { Vehicle } from '../lib/types';
@@ -227,9 +228,15 @@ export function InsightPage({
   need = 'any',
   back,
   skeleton,
+  layout,
+  tracked,
   children,
 }: {
   title: string;
+  /** The page is built from recorded drives or battery readings, so a car known only from Tesla's bills has nothing for it. */
+  tracked?: boolean;
+  /** A named desktop arrangement for the body; see insights.css. */
+  layout?: 'trip';
   need?: Need;
   back?: { to: string; label: string };
   skeleton?: ReactNode;
@@ -251,20 +258,50 @@ export function InsightPage({
     body = <Empty title="No cars yet">Connect Tesla in Settings, or wait for the import to finish.</Empty>;
   } else if (!stats.data) {
     body = <NotBuilt vehicle={vehicle} year={year} error={stats.error} />;
+  } else if (tracked && isBare(vehicle, stats.data)) {
+    body = <Untracked vehicle={vehicle} what={title.toLowerCase()} to={scope.link('/insights/charging')} />;
   } else {
     body = children({ vehicle, vin: vehicle.vin, stats: stats.data, life: life.data, year: year as Period, years: scope.years, link: scope.link, fmt, tz, scope });
   }
   return (
     <div className="page fade">
       <InsightHead title={title} scope={scope} need={need} back={back} />
-      {body}
+      {/* `display: contents` on a phone; from 700 px its panels flow into two columns. */}
+      <div className={layout ? `ins ${layout}` : 'ins'}>{body}</div>
       {stats.data && vehicle && <BuiltNote stats={stats.data} />}
     </div>
   );
 }
 
+/** A car known only from Tesla's bills: Supercharger sessions, and no drives or battery readings. */
+export const isBare = (vehicle: Vehicle | null | undefined, stats?: StatsDoc | null): boolean => !!vehicle?.historyOnly && !(stats?.totals?.driveCount ?? 0);
+
+/** What a page built from drives shows for a car that was never tracked. */
+export function Untracked({ vehicle, what, to }: { vehicle: Vehicle; what: string; to?: string }) {
+  return (
+    <Empty
+      title={`No ${what} for this car`}
+      action={
+        to ? (
+          <Link className="btn small" to={to}>
+            See its charging habits <Icon name="right" size={18} />
+          </Link>
+        ) : undefined
+      }
+    >
+      {HISTORY_ONLY}. {vehicle.name} was never tracked, so there are no drives or battery readings to work this out from.
+    </Empty>
+  );
+}
+
 export function NotBuilt({ vehicle, year, error }: { vehicle: Vehicle; year: Period | null; error?: boolean }) {
   if (error) return <Empty title="Couldn't load this">Check your connection and try again.</Empty>;
+  if (vehicle.historyOnly)
+    return (
+      <Empty title="Nothing to work out">
+        {HISTORY_ONLY}. {vehicle.name} was never tracked, so there are no drives, battery readings or efficiency figures to build insights from. Its sessions and costs are under Charging.
+      </Empty>
+    );
   return (
     <Empty title={typeof year === 'number' ? `Nothing worked out for ${year}` : 'Not worked out yet'}>
       Insights are rebuilt every night from {vehicle.name}'s drives and charges. {typeof year === 'number' ? 'There is no summary for that year.' : 'The first set has not been built yet, so check back tomorrow.'}
@@ -354,9 +391,9 @@ export function kFact(stats: StatsDoc | null | undefined): string | null {
 
 /* ---------- Building blocks ---------- */
 
-export function Panel({ k, note, how, children, gap = 12, tone }: { k: string; note?: ReactNode; how?: HowProps; children: ReactNode; gap?: number; tone?: string }) {
+export function Panel({ k, note, how, children, gap = 12, tone, wide }: { k: string; note?: ReactNode; how?: HowProps; children: ReactNode; gap?: number; tone?: string; /** Keeps the full width where panels pair up. */ wide?: boolean }) {
   return (
-    <section className="card col" style={{ gap }} aria-label={k}>
+    <section className={wide ? 'card col wide' : 'card col'} style={{ gap }} aria-label={k}>
       <div className="between baseline">
         <h2 className="k" style={tone ? { color: tone } : undefined}>
           {k}

@@ -103,7 +103,7 @@ export function usualBounds(routes: MapRoute[], keep = 0.8): [number, number, nu
     .map((r) => ({ r, d: Math.hypot((r.coords[0][0] - cx) * kx, r.coords[0][1] - cy) }))
     .sort((a, b) => a.d - b.d)
     .slice(0, Math.max(1, Math.ceil(routes.length * keep)));
-  // Never let one long trip among the kept set stretch the view: clamp to a window around the centre.
+  // Never let one long trip among the kept set stretch the view: clamp to a window around the center.
   const reach = Math.max(0.03, ranked[ranked.length - 1].d * 1.15);
   let w = Infinity;
   let s = Infinity;

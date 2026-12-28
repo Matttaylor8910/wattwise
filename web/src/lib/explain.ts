@@ -41,13 +41,13 @@ const E = {
     title: 'Efficiency by temperature',
     how: 'Drives are grouped by the outside temperature the car reported, in steps of 5°C. Each bar is the consumption of all drives in that group, summed then divided.',
     inputs: ['Outside temperature of each drive', 'Distance and rated range used'],
-    caveat: 'Bars built on fewer than 5 drives are greyed: one unusual drive can move them a lot.',
+    caveat: 'Bars built on fewer than 5 drives are grayed: one unusual drive can move them a lot.',
   },
   bySpeed: {
     title: 'Efficiency by speed',
     how: "Drives are grouped by their average speed, in steps of 10 mph. Each bar is the consumption of all drives in that group, summed then divided.",
     inputs: ['Average speed of each drive', 'Distance and rated range used'],
-    caveat: 'This is the average over a whole drive, stops included, so a motorway run with a town at each end lands in a lower group than its cruising speed.',
+    caveat: 'This is the average over a whole drive, stops included, so a highway run with a town at each end lands in a lower group than its cruising speed.',
   },
   speedHist: {
     title: 'Time at speed',
@@ -62,20 +62,20 @@ const E = {
   },
   capacity: {
     title: 'Battery capacity',
-    how: "At the end of a charge, rated range divided by battery percentage gives the range at 100%; times the rated efficiency gives usable capacity in kWh. Readings are grouped by fortnight and the middle one is kept. 'New' is the highest fortnight seen.",
+    how: "At the end of a charge, rated range divided by battery percentage gives the range at 100%; times the rated efficiency gives usable capacity in kWh. Readings are grouped into two-week periods and the middle one is kept. 'New' is the highest two-week figure seen.",
     inputs: ['Rated range and battery level at the end of each charge', 'Rated efficiency (Wh per rated mile)'],
     caveat: 'Only charges that end at 50% or higher are used. This is an estimate from what the car displays, not a measurement: cold weather and software updates move it, so it is shown as a band.',
   },
   degradation: {
     title: 'Capacity lost',
     how: "The latest capacity estimate compared with the highest ever seen, as a percentage. The band comes from how far recent readings spread around the latest one.",
-    inputs: ['Fortnightly capacity estimates'],
+    inputs: ['Two-week capacity estimates'],
     caveat: 'If tracking started after the car was new, the real loss since new is larger than this.',
   },
   projection: {
     title: 'Capacity projection',
     how: 'A trend is fitted through the capacity estimates against the odometer and carried forward. The range around each figure widens the further out it goes.',
-    inputs: ['Fortnightly capacity estimates', 'Odometer at each estimate'],
+    inputs: ['Two-week capacity estimates', 'Odometer at each estimate'],
     caveat: 'Batteries usually lose capacity fastest when new and then level off, so a straight trend tends to be pessimistic. Treat it as a rough guide.',
   },
   cycles: {
@@ -139,7 +139,7 @@ const E = {
     title: 'Savings against a gas car',
     how: 'Fuel avoided is miles driven divided by the comparison car\'s mpg, times the gas price. Savings are that minus what charging cost.',
     inputs: ['Miles driven', 'Charging cost, where it is known', 'Your comparison car: mpg and gas price'],
-    caveat: 'Only energy with a known cost is counted on the charging side, so when some cost is missing the saving is scaled to the share of miles that energy covers. Fuel only: no insurance, servicing or tyres.',
+    caveat: 'Only energy with a known cost is counted on the charging side, so when some cost is missing the saving is scaled to the share of miles that energy covers. Fuel only: no insurance, servicing or tires.',
   },
   co2: {
     title: 'CO2 avoided',
@@ -197,11 +197,11 @@ const E = {
     inputs: ['State checks through the day', 'Readings taken while the car is awake'],
     caveat: 'Requests are this app\'s own paid calls to Tesla that day. A sleeping car is never woken to fill a gap, so quiet stretches have no readings.',
   },
-  tyres: {
-    title: 'Tyre pressure',
-    how: 'The car reports pressures only while it is awake and has been driven recently. Each point is the day\'s average for one tyre.',
-    inputs: ['Tyre pressure readings through each day'],
-    caveat: 'Pressure rises as tyres warm up and drops in cold weather, by a few psi either way.',
+  tires: {
+    title: 'Tire pressure',
+    how: 'The car reports pressures only while it is awake and has been driven recently. Each point is the day\'s average for one tire.',
+    inputs: ['Tire pressure readings through each day'],
+    caveat: 'Pressure rises as tires warm up and drops in cold weather, by a few psi either way.',
   },
 } satisfies Record<string, Explain>;
 

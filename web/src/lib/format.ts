@@ -40,7 +40,7 @@ export function formatters(u: Units) {
     /** "36°F" */
     temp: (c: number | undefined) =>
       defined(c) ? `${Math.round(u.temperature === 'F' ? (c * 9) / 5 + 32 : c)}°${u.temperature}` : '--',
-    /** Tyre pressure follows the distance unit: psi with miles, bar with kilometres. */
+    /** Tire pressure follows the distance unit: psi with miles, bar with kilometers. */
     pressure: (bar: number | undefined) => (defined(bar) ? (km ? nf1.format(bar) : nf0.format(Math.round(bar * 14.5038))) : '--'),
     pressureU: km ? 'bar' : 'psi',
     /** Cost per distance in cents: "3.2¢" */

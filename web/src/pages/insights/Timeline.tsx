@@ -2,6 +2,7 @@ import { documentId, limit, where } from 'firebase/firestore';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { BandBar, LineChart, SrTable, type BandSeg, type LineSeries } from '../../components/insightCharts';
+import { HISTORY_ONLY } from '../../lib/layout';
 import { InsightHead, Panel, RowIcon, Tag, useScope } from '../../components/insights';
 import { Empty, Sk } from '../../components/ui';
 import { int } from '../../lib/format';
@@ -117,7 +118,7 @@ export default function Timeline() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sel, settings.units.temperature]);
 
-  const tyres = useMemo(() => {
+  const tires = useMemo(() => {
     const chrono = [...rows].reverse();
     const names = ['Front left', 'Front right', 'Rear left', 'Rear right'];
     const colors = ['var(--text)', 'var(--blue)', 'var(--amber)', 'var(--lime)'];
@@ -166,7 +167,7 @@ export default function Timeline() {
   } else if (!rows.length && !versions.length) {
     body = vehicle.sold ? (
       <Empty title="No live history for this car">
-        The day-by-day timeline is recorded from the car itself, so it only exists for cars in the garage. {vehicle.name} was sold before that started; its drives, charges and the rest of Insights are all still here.
+        The day-by-day timeline is recorded from the car itself, so it only exists for cars in the garage. {vehicle.historyOnly ? `${HISTORY_ONLY}, so there was never anything live to record for ${vehicle.name}.` : `${vehicle.name} was sold before that started; its drives, charges and the rest of Insights are all still here.`}
       </Empty>
     ) : (
       <Empty
@@ -180,15 +181,15 @@ export default function Timeline() {
         }
       >
         {vehicle.linked
-          ? `Wattwise has started watching ${vehicle.name}. The first day of sleep, temperature and tyre history appears here within a day.`
-          : `From the day ${vehicle.name} is linked, this page fills in by itself: when it sleeps and wakes, battery and temperature through each day, tyre pressures and every software update. Nothing here can be rebuilt from imported history.`}
+          ? `Wattwise has started watching ${vehicle.name}. The first day of sleep, temperature and tire history appears here within a day.`
+          : `From the day ${vehicle.name} is linked, this page fills in by itself: when it sleeps and wakes, battery and temperature through each day, tire pressures and every software update. Nothing here can be rebuilt from imported history.`}
       </Empty>
     );
   } else {
     body = (
       <>
         {rows.length > 0 && (
-          <Panel k="Awake and asleep" note={`last ${rows.length} days`} how={{ id: 'timeline', n: rows.filter((r) => r.doc).length, unit: 'days with readings' }}>
+          <Panel wide k="Awake and asleep" note={`last ${rows.length} days`} how={{ id: 'timeline', n: rows.filter((r) => r.doc).length, unit: 'days with readings' }}>
             <div className="sub" aria-live="polite" style={{ minHeight: 36, lineHeight: 1.4 }}>
               {band ? (
                 <>
@@ -330,28 +331,28 @@ export default function Timeline() {
           </Panel>
         )}
 
-        {tyres.series.length > 0 && tyres.days.length > 1 && (
+        {tires.series.length > 0 && tires.days.length > 1 && (
           <Panel
-            k={`Tyre pressure, ${fmt.pressureU}`}
-            note={tyres.lowest !== null && tyres.lowest < lowShown ? <span className="amber">below your {pressureText(lowShown)} alert</span> : `last ${tyres.days.length} days`}
-            how={{ id: 'tyres', n: tyres.readings, unit: 'readings', facts: [`Your low-pressure alert is set at ${pressureText(lowShown)} ${fmt.pressureU}`] }}
+            k={`Tire pressure, ${fmt.pressureU}`}
+            note={tires.lowest !== null && tires.lowest < lowShown ? <span className="amber">below your {pressureText(lowShown)} alert</span> : `last ${tires.days.length} days`}
+            how={{ id: 'tires', n: tires.readings, unit: 'readings', facts: [`Your low-pressure alert is set at ${pressureText(lowShown)} ${fmt.pressureU}`] }}
           >
             <LineChart
-              series={tyres.series}
+              series={tires.series}
               height={150}
               xMin={0}
-              xMax={tyres.days.length - 1}
-              xTicks={[0, Math.floor((tyres.days.length - 1) / 2), tyres.days.length - 1].map((x) => ({ x, label: dayShort(tyres.days[x]) }))}
+              xMax={tires.days.length - 1}
+              xTicks={[0, Math.floor((tires.days.length - 1) / 2), tires.days.length - 1].map((x) => ({ x, label: dayShort(tires.days[x]) }))}
               yFormat={pressureText}
-              xFormat={(x) => dayShort(tyres.days[Math.round(x)])}
+              xFormat={(x) => dayShort(tires.days[Math.round(x)])}
               refs={[{ y: lowShown, label: 'alert', color: 'var(--amber)' }]}
-              aria={`Average tyre pressure per day for each tyre over the last ${tyres.days.length} days`}
+              aria={`Average tire pressure per day for each tire over the last ${tires.days.length} days`}
             />
           </Panel>
         )}
 
         {versions.length > 0 && (
-          <section className="col" aria-label="Software updates">
+          <section className="col rows2" aria-label="Software updates">
             <div className="between" style={{ paddingBottom: 8, minHeight: 44 }}>
               <h2 className="k">Software updates</h2>
               <span className="sub">since Wattwise started watching</span>
@@ -393,7 +394,7 @@ export default function Timeline() {
   return (
     <div className="page fade">
       <InsightHead title="Timeline" scope={scope} need="lifetime" />
-      {body}
+      <div className="ins">{body}</div>
     </div>
   );
 }
