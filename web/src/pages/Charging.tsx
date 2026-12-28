@@ -187,7 +187,7 @@ export default function Charging() {
                   <h3 className="daysep k">{dayLabel(day, tz, now)}</h3>
                 )}
                 <Link className="row" to={`/charging/${vehicle.vin}/${c.id}`}>
-                  <span className={dc ? 'chip dc' : 'chip ac'} aria-hidden="true">
+                  <span className={dc ? 'ricon dc' : 'ricon ac'} aria-hidden="true">
                     <Icon name={dc ? 'bolt' : 'plug'} size={18} />
                   </span>
                   <span style={{ minWidth: 0, flex: 1 }}>

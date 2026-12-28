@@ -975,7 +975,7 @@ dialog.sheet .inner {
 }
 
 /* List rows: a tinted icon chip for the kind of thing, and a small from-to battery bar. */
-.chip {
+.ricon {
   flex: none;
   width: 40px;
   height: 40px;
@@ -985,11 +985,11 @@ dialog.sheet .inner {
   background: var(--surface);
   color: var(--muted);
 }
-.chip.dc {
+.ricon.dc {
   background: rgba(200, 241, 53, 0.12);
   color: var(--lime);
 }
-.chip.ac {
+.ricon.ac {
   background: rgba(111, 177, 255, 0.12);
   color: var(--blue);
 }
