@@ -77,7 +77,7 @@ export default function Charging() {
         <Empty title="No cars yet">Connect Tesla in Settings, or wait for the import to finish.</Empty>
       ) : total.chargeCount === 0 ? null : (
         <>
-          <div className="between" style={{ alignItems: 'flex-end' }}>
+          <div className="between clear-rail" style={{ alignItems: 'flex-end' }}>
             <div style={{ minWidth: 0 }}>
               <div className="n" style={{ fontSize: hasCost && total.cost >= 10000 ? 46 : 56, lineHeight: 1, letterSpacing: '-0.03em' }}>
                 {hasCost ? (

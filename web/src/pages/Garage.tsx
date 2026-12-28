@@ -173,7 +173,7 @@ function Hero({ v, lastSeen }: { v: Vehicle; lastSeen: { pct: number; at: Date }
   return (
     <div className="col" style={{ gap: 10 }}>
       <StatusLine v={v} />
-      <div className="between baseline">
+      <div className="between baseline clear-rail">
         <h1 className="n hero-pct" style={{ fontSize: 96, lineHeight: 0.9, letterSpacing: '-0.04em', opacity: hasLive ? 1 : 0.6 }}>
           <span className="sr-only">Battery </span>
           {pct ?? '--'}

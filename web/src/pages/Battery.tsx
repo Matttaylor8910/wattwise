@@ -86,7 +86,7 @@ export default function Battery() {
           const now = vehicle.sold ? 'at the end' : 'now';
           return (
             <>
-              <div className="between" style={{ alignItems: 'flex-end' }}>
+              <div className="between clear-rail" style={{ alignItems: 'flex-end' }}>
                 <div>
                   <div className="n" style={{ fontSize: 64, lineHeight: 1, letterSpacing: '-0.03em' }}>
                     {fmt.dist(latestMi)}
