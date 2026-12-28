@@ -12,7 +12,8 @@
 import { FieldValue, Timestamp, type DocumentReference, type Firestore } from 'firebase-admin/firestore';
 import { LIMITS, POLL_STATE_VERSION } from '../config';
 import { toLive } from '../tesla/normalize';
-import type { BuiltCharge, BuiltDrive, PollState, VehicleModel } from '../types';
+import type { BuiltCharge, BuiltDrive, DailyDoc, PollState, VehicleModel } from '../types';
+import type { SoftwareSeen } from './history';
 import { newPollState } from './machine';
 import {
   addChargeToMonthly,
@@ -69,6 +70,9 @@ export interface CommitArgs {
   identity?: Identity;
   drives: readonly BuiltDrive[];
   charges: readonly BuiltCharge[];
+  /** Live history: day documents to overwrite, and a software version sighting. */
+  daily?: readonly DailyDoc[];
+  software?: SoftwareSeen;
 }
 
 export interface CommitResult {
@@ -79,6 +83,14 @@ export interface CommitResult {
 }
 
 const ts = (ms: number): Timestamp => Timestamp.fromMillis(ms);
+
+/** Tesla versions look like 2025.44.25.1; anything that cannot be a document id is replaced. */
+export const softwareDocId = (version: string): string => version.replace(/[/\s]+/g, '_').slice(0, 100) || 'unknown';
+
+/** Day documents are complete snapshots: a plain overwrite, safe to repeat. */
+export async function writeDaily(fs: Firestore, vin: string, docs: readonly DailyDoc[]): Promise<void> {
+  for (const d of docs) await fs.doc(`vehicles/${vin}/daily/${d.day}`).set(d);
+}
 
 export async function commitTick(fs: Firestore, a: CommitArgs): Promise<CommitResult> {
   const vin = a.state.vin;
@@ -109,6 +121,9 @@ export async function commitTick(fs: Firestore, a: CommitArgs): Promise<CommitRe
       const snap = await tx.get(vRef.collection('charges').doc(c.id));
       if (!snap.exists) newCharges.push(c);
     }
+
+    const swRef = a.software ? vRef.collection('software').doc(softwareDocId(a.software.version)) : undefined;
+    const swKnown = swRef && a.software?.changed ? (await tx.get(swRef)).exists : true;
 
     const monthly = new Map<string, MonthlyDoc>();
     for (const month of new Set([...newDrives.map((d) => d.doc.month), ...newCharges.map((c) => c.doc.month)])) {
@@ -158,6 +173,18 @@ export async function commitTick(fs: Firestore, a: CommitArgs): Promise<CommitRe
       if (c.range100 !== undefined && m.range100Mi !== undefined) latestRange100 = { mi: m.range100Mi, month: c.doc.month };
     }
     for (const [month, m] of monthly) tx.set(vRef.collection('monthly').doc(month), m, { merge: true });
+    for (const d of a.daily ?? []) tx.set(vRef.collection('daily').doc(d.day), d);
+    if (swRef && a.software) {
+      const sw = a.software;
+      tx.set(
+        swRef,
+        { version: sw.version, lastSeenAt: ts(sw.seenAt), ...(swKnown ? {} : { firstSeenAt: ts(sw.seenAt) }) },
+        { merge: true },
+      );
+      if (sw.changed && sw.previous) {
+        tx.set(vRef.collection('software').doc(softwareDocId(sw.previous)), { version: sw.previous, lastSeenAt: ts(sw.seenAt) }, { merge: true });
+      }
+    }
     for (const [id, b] of bundles) {
       if (!b.dirty) continue;
       tx.set(vRef.collection('routeBundles').doc(id), { month: b.month, year: Number(b.month.slice(0, 4)), routes: b.routes });

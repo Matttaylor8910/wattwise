@@ -14,6 +14,7 @@ import { appConfigCache, db } from './firebase';
 import { runHourly } from './jobs';
 import { sendToUser, webPushSender } from './notify/send';
 import { invalidateRoster, refreshVehicle as refresh, runTick, syncRoster, type Runtime } from './poller/run';
+import { computeVehicleStats } from './stats/run';
 import { TeslaClient, type TokenProvider } from './tesla/client';
 import { modelFrom, yearFromVin } from './tesla/normalize';
 import { TeslaAuthError, buildAuthorizeUrl, exchangeCode, newState } from './tesla/oauth';
@@ -106,7 +107,7 @@ export const teslaAuthUrl = onCall({ secrets: [TESLA_CLIENT_ID] }, async (req) =
 });
 
 export const teslaExchange = onCall(
-  { secrets: [TESLA_CLIENT_ID, TESLA_CLIENT_SECRET], timeoutSeconds: 120 },
+  { secrets: [TESLA_CLIENT_ID, TESLA_CLIENT_SECRET], timeoutSeconds: 120, memory: '512MiB' },
   async (req) => {
     const uid = await assertMember(req);
     const data = (req.data ?? {}) as { code?: unknown; state?: unknown };
@@ -175,6 +176,8 @@ export const teslaExchange = onCall(
     const returned = new Set(list.map((v) => v.vin));
     const existing = await fs.collection('vehicles').get();
     const known = new Map(existing.docs.map((d) => [d.id, d.data()]));
+    // Linked for the first time (new, or imported history only until now).
+    const firstLinked = list.map((v) => v.vin).filter((vin) => known.get(vin)?.linked !== true && known.get(vin)?.sold !== true);
     const batch = fs.batch();
     for (const v of list) {
       const ref = fs.doc(`vehicles/${v.vin}`);
@@ -215,6 +218,15 @@ export const teslaExchange = onCall(
     const tz = (await appConfigCache.get()).timezone;
     await meter.flush(fs, Date.now(), tz, true).catch(() => undefined);
     logger.info('Tesla linked', { vehicles: list.map((v) => vinTail(v.vin)), polled: polled.length });
+    // Insights should not wait for the nightly run. A failure here must not fail the link.
+    for (const vin of firstLinked) {
+      try {
+        const run = await computeVehicleStats(fs, vin, Date.now(), { timezone: tz });
+        logger.info('stats', { ...run, vin: vinTail(vin) });
+      } catch (err) {
+        logger.warn('stats after linking failed', { vin: vinTail(vin), error: err instanceof Error ? err.message : String(err) });
+      }
+    }
     return { ok: true as const, vehicles: list.map((v) => ({ vin: v.vin, name: v.name ?? 'Tesla' })) };
   },
 );
@@ -313,10 +325,18 @@ export const pollVehicles = onSchedule(
   },
 );
 
-/** Top of every hour: roster sync, clean-up, plug-in reminder, weekly summary, cost alerts. */
+/**
+ * Top of every hour: roster sync, clean-up, plug-in reminder, weekly summary, cost alerts,
+ * and at 03:00 household time the nightly insights run (hence the memory and the longer timeout).
+ */
 export const hourly = onSchedule(
-  { schedule: '0 * * * *', timeZone: 'Etc/UTC', secrets: [VAPID_PRIVATE_KEY], maxInstances: 1, timeoutSeconds: 120, retryCount: 0 },
+  { schedule: '0 * * * *', timeZone: 'Etc/UTC', secrets: [VAPID_PRIVATE_KEY, TESLA_CLIENT_ID], maxInstances: 1, timeoutSeconds: 300, memory: '512MiB', retryCount: 0 },
   async () => {
-    await runHourly(db(), webPushSender(VAPID_PRIVATE_KEY.value().trim()), Date.now());
+    tokens ??= new FirestoreTokens(db(), () => TESLA_CLIENT_ID.value().trim());
+    const billing = new TeslaClient(tokens, meter.record);
+    await runHourly(db(), webPushSender(VAPID_PRIVATE_KEY.value().trim()), Date.now(), billing);
+    // The billing requests are free ones: put them in the usage document now, this instance may not live long.
+    const tz = (await appConfigCache.get()).timezone;
+    await meter.flush(db(), Date.now(), tz, true).catch(() => undefined);
   },
 );

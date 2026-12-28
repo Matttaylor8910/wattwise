@@ -5,6 +5,7 @@
 import { TESLA_API_BASE, type TeslaRequestKind } from '../config';
 import type { Connectivity, Sample } from '../types';
 import { errorText, fetchTransport, type HttpResponse, type Transport } from './http';
+import { parseChargingHistory, type BilledSession, type BillingApi } from './billing';
 import { normalizeConnectivity, normalizeVehicleData } from './normalize';
 
 export const VEHICLE_DATA_ENDPOINTS =
@@ -55,7 +56,7 @@ export interface TeslaApi {
   wake(vin: string): Promise<Connectivity>;
 }
 
-export class TeslaClient implements TeslaApi {
+export class TeslaClient implements TeslaApi, BillingApi {
   constructor(
     private readonly tokens: TokenProvider,
     private readonly meter: Meter = () => undefined,
@@ -142,6 +143,19 @@ export class TeslaClient implements TeslaApi {
   async vehicleDataCached(vin: string, now: number): Promise<DataResult> {
     const res = await this.call('cached', 'GET', `/api/1/vehicles/${encodeURIComponent(vin)}/vehicle_data_cached`, 10_000);
     return this.toResult(res, now, true);
+  }
+
+  /**
+   * The account's Supercharger billing history. Metered with the free
+   * requests: Tesla lists no per-request price for the charging endpoints
+   * (not verified against an invoice).
+   */
+  async chargingHistory(pageNo: number, pageSize: number): Promise<{ sessions: BilledSession[]; rows: number; total?: number }> {
+    const res = await this.call('list', 'GET', `/api/1/dx/charging/history?pageSize=${pageSize}&pageNo=${pageNo}`, 20_000);
+    if (res.status !== 200) {
+      throw new TeslaApiError(`charging history failed (${res.status}) ${errorText(res.body)}`.trim(), res.status, res.retryAfterS);
+    }
+    return parseChargingHistory(res.body);
   }
 
   async wake(vin: string): Promise<Connectivity> {

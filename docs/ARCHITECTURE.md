@@ -44,6 +44,7 @@ timezone (`config/app.timezone`, default `America/Boise`).
   settings: {
     units: { distance: 'mi' | 'km', temperature: 'F' | 'C' },
     defaultVin?: string,
+    comparison: { mpg: number, gasPricePerGal: number, gridKgPerKwh: number, chargeLossPct: number },   // defaults 27.2, 3.32, 0.348, 10; see STATS.md
     notifications: {
       enabled: boolean,                       // master switch
       chargeComplete: boolean,

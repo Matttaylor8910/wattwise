@@ -11,10 +11,11 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { claimAccess, loadMembers, membersCache } from '../src/access';
 import { TESLA_TOKEN_URL } from '../src/config';
 import { appConfigCache, db, placesCache } from '../src/firebase';
-import { cleanupOauthStates, runHourly } from '../src/jobs';
+import { cleanupOauthStates, runHourly, runNightly } from '../src/jobs';
 import { sendToUser, type PushSender } from '../src/notify/send';
 import { invalidateRoster, processVehicle, refreshVehicle, runTick, syncRoster, type Runtime } from '../src/poller/run';
 import { acquireLease, loadPollState } from '../src/poller/store';
+import { syncTeslaBilling, type BilledSession, type BillingApi } from '../src/tesla/billing';
 import type { DataResult, TeslaApi, VehicleSummary } from '../src/tesla/client';
 import type { Transport } from '../src/tesla/http';
 import { FirestoreTokens, NotLinkedError } from '../src/tesla/tokens';
@@ -516,5 +517,145 @@ describe.skipIf(!enabled)('with the Firestore emulator', () => {
     expect((await fs.doc('private/oauthState_old').get()).exists).toBe(false);
     expect((await fs.doc('private/oauthState_new').get()).exists).toBe(true);
     expect((await fs.doc('private/teslaAuth').get()).exists).toBe(true);
+  });
+
+  it('live history: the day document is written on a change and then every 20 minutes, not every tick', async () => {
+    await seedHousehold();
+    tesla.car = parked({ softwareVersion: '2025.20.3' });
+    await tick(3);
+    const ref = fs.doc(`vehicles/${FAKE_VIN}/daily/2025-06-10`);
+    const d1 = await ref.get();
+    expect(d1.exists).toBe(true);
+    // Written when the state first became known; the open interval has no length yet.
+    expect(d1.data()!.states).toEqual([]);
+    expect(d1.data()!.samples.length).toBeGreaterThanOrEqual(1);
+    expect(d1.data()!.samples[0]).toMatchObject({ soc: 70 });
+    await tick(10);
+    expect((await ref.get()).updateTime!.isEqual(d1.updateTime!)).toBe(true);
+    await tick(15);
+    const d3 = await ref.get();
+    expect(d3.updateTime!.isEqual(d1.updateTime!)).toBe(false);
+    expect(d3.data()!.states[0]).toMatchObject({ s: 'online', from: 540 });
+    expect(d3.data()!.onlineMin).toBeGreaterThanOrEqual(20);
+    expect(d3.data()!.paidRequests).toBeGreaterThan(0);
+    expect((await fs.collection(`vehicles/${FAKE_VIN}/daily`).get()).size).toBe(1);
+
+    const sw = await fs.collection(`vehicles/${FAKE_VIN}/software`).get();
+    expect(sw.docs.map((d) => d.id)).toEqual(['2025.20.3']);
+    expect(sw.docs[0]!.data().version).toBe('2025.20.3');
+    expect(sw.docs[0]!.data().firstSeenAt.toMillis()).toBe(T0);
+
+    tesla.car = parked({ softwareVersion: '2025.26.1' });
+    await refreshVehicle(rt, FAKE_VIN, false);
+    const after = await fs.collection(`vehicles/${FAKE_VIN}/software`).get();
+    expect(after.docs.map((d) => d.id).sort()).toEqual(['2025.20.3', '2025.26.1']);
+    expect(after.docs.find((d) => d.id === '2025.20.3')!.data().firstSeenAt.toMillis()).toBe(T0);
+  });
+
+  it('live history: an asleep car writes its day at most hourly', async () => {
+    await seedHousehold();
+    tesla.conn = 'asleep';
+    await tick(2);
+    const ref = fs.doc(`vehicles/${FAKE_VIN}/daily/2025-06-10`);
+    const d1 = await ref.get();
+    expect(d1.data()!.states).toEqual([]);
+    await tick(55);
+    expect((await ref.get()).updateTime!.isEqual(d1.updateTime!)).toBe(true);
+    await tick(10);
+    const d2 = await ref.get();
+    expect(d2.updateTime!.isEqual(d1.updateTime!)).toBe(false);
+    expect(d2.data()!.states).toEqual([{ s: 'asleep', from: 540, to: 600 }]);
+    expect(d2.data()!.asleepMin).toBe(60);
+    expect(d2.data()!.paidRequests).toBe(0);
+  });
+
+  class FakeBilling implements BillingApi {
+    calls = 0;
+    constructor(public sessions: BilledSession[]) {}
+    async chargingHistory(pageNo: number): Promise<{ sessions: BilledSession[]; rows: number }> {
+      this.calls++;
+      return pageNo === 1 ? { sessions: this.sessions, rows: this.sessions.length } : { sessions: [], rows: 0 };
+    }
+  }
+
+  async function seedCharges(): Promise<void> {
+    const at = (daysAgo: number): number => T0 - daysAgo * 86_400_000;
+    const charge = (startAt: number, o: Record<string, unknown>): Record<string, unknown> => ({
+      startAt: Timestamp.fromMillis(startAt), endAt: Timestamp.fromMillis(startAt + 30 * MIN), durationS: 1800,
+      day: '2025-06-08', month: '2025-06', year: 2025, type: 'dc', energyAddedKwh: 46, startBattery: 20, endBattery: 70,
+      startRangeMi: 60, endRangeMi: 210, lat: 11, lng: 21, source: 'live', ...o,
+    });
+    const col = fs.collection(`vehicles/${FAKE_VIN}/charges`);
+    await col.doc('rated').set(charge(at(2), { cost: 4.6, currency: 'USD', costSource: 'rate' }));
+    await col.doc('manual').set(charge(at(4), { cost: 20, currency: 'USD', costSource: 'manual' }));
+    await col.doc('home').set(charge(at(1), { type: 'ac', cost: 1.1, costSource: 'rate', place: 'Home' }));
+    await fs.doc(`vehicles/${FAKE_VIN}/monthly/2025-06`).set({ month: '2025-06', cost: 25.7, ac: { cost: 1.1, kwh: 11 }, dc: { cost: 24.6, kwh: 92 }, distanceMi: 300 });
+  }
+
+  it('tesla billing: a matched fast charge takes the billed total and the aggregates move by the difference', async () => {
+    await seedHousehold();
+    await seedCharges();
+    const session = (id: string, daysAgo: number, total: number): BilledSession => ({
+      id, vin: FAKE_VIN, startS: (T0 - daysAgo * 86_400_000) / 1000 - 180, stopS: (T0 - daysAgo * 86_400_000) / 1000 + 1700, total, currency: 'USD', site: 'Testville, ID', kwh: 48.2,
+    });
+    const api = new FakeBilling([session('s-home', 1, 9), session('s-rated', 2, 18.4), session('s-manual', 4, 17), session('s-none', 9, 5), { ...session('s-old', 60, 5) }, { ...session('s-other', 2, 99), vin: SOLD_VIN }]);
+    const r1 = await syncTeslaBilling(fs, api, T0);
+    expect(r1).toEqual({ sessions: 5, changed: [FAKE_VIN], updated: 1 });
+
+    const col = fs.collection(`vehicles/${FAKE_VIN}/charges`);
+    expect((await col.doc('rated').get()).data()).toMatchObject({ cost: 18.4, costSource: 'tesla', teslaSessionId: 's-rated', billedKwh: 48.2, place: 'Testville, ID', energyAddedKwh: 46 });
+    expect((await col.doc('manual').get()).data()).toMatchObject({ cost: 20, costSource: 'manual' });
+    expect((await col.doc('manual').get()).data()!.teslaSessionId).toBeUndefined();
+    expect((await col.doc('home').get()).data()).toMatchObject({ cost: 1.1, costSource: 'rate', place: 'Home' }); // AC is never matched
+    const month = (await fs.doc(`vehicles/${FAKE_VIN}/monthly/2025-06`).get()).data()!;
+    expect(month).toMatchObject({ cost: 39.5, ac: { cost: 1.1, kwh: 11 }, dc: { cost: 38.4, kwh: 92 }, distanceMi: 300 });
+    expect((await fs.doc(`vehicles/${FAKE_VIN}`).get()).data()!.totals).toMatchObject({ cost: 108.8, driveCount: 100, energyAddedKwh: 900 });
+
+    // The next night finds nothing to do and writes nothing.
+    const before = await col.doc('rated').get();
+    expect(await syncTeslaBilling(fs, api, T0 + 86_400_000)).toMatchObject({ changed: [], updated: 0 });
+    expect((await col.doc('rated').get()).updateTime!.isEqual(before.updateTime!)).toBe(true);
+    expect((await fs.doc(`vehicles/${FAKE_VIN}`).get()).data()!.totals.cost).toBe(108.8);
+  });
+
+  it('nightly: insights are computed at 03:00 for the linked car only, and not again until something changes', async () => {
+    await seedHousehold();
+    await seedCharges();
+    const drives = fs.collection(`vehicles/${FAKE_VIN}/drives`);
+    for (let i = 0; i < 6; i++) {
+      const startAt = T0 - (6 - i) * 86_400_000;
+      await drives.doc(String(startAt / 1000)).set({
+        startAt: Timestamp.fromMillis(startAt), endAt: Timestamp.fromMillis(startAt + 30 * MIN), durationS: 1800, distanceMi: 20,
+        day: `2025-06-0${4 + i}`, month: '2025-06', year: 2025, startBattery: 80, endBattery: 72, startRangeMi: 240, endRangeMi: 216,
+        startOdometerMi: 1000 + i * 20, endOdometerMi: 1020 + i * 20, avgSpeedMph: 40, maxSpeedMph: 60, outsideTempC: 18,
+        startLat: 10, startLng: 20, endLat: 10.2, endLng: 20, source: 'live',
+        series: { t: [0, 600, 1200, 1800], speed: [0, 45, 50, 0], battery: [80, 77, 74, 72], power: [0, 20, 22, 0] },
+      });
+    }
+    await fs.collection(`vehicles/${SOLD_VIN}/drives`).doc('1').set({ startAt: Timestamp.fromMillis(T0 - 86_400_000), endAt: Timestamp.fromMillis(T0), day: '2025-06-09', distanceMi: 9 });
+    const three = Date.UTC(2025, 5, 11, 9, 5); // 03:05 in Boise
+    await fs.doc(`vehicles/${FAKE_VIN}`).update({ 'totals.driveCount': 6, 'totals.chargeCount': 3, 'totals.lastAt': Timestamp.fromMillis(T0 - 86_400_000 + 30 * MIN) });
+
+    await runNightly(fs, three - 3600_000, 'America/Boise'); // 02:05: not yet
+    expect((await fs.collection(`vehicles/${FAKE_VIN}/stats`).get()).size).toBe(0);
+
+    const api = new FakeBilling([{ id: 's-rated', vin: FAKE_VIN, startS: (T0 - 2 * 86_400_000) / 1000, stopS: (T0 - 2 * 86_400_000) / 1000 + 1800, total: 18.4, currency: 'USD' }]);
+    await runNightly(fs, three, 'America/Boise', api);
+    const stats = await fs.collection(`vehicles/${FAKE_VIN}/stats`).get();
+    expect(stats.docs.map((d) => d.id).sort()).toEqual(['drain', 'lifetime', 'trips', 'year_2025']);
+    const life = stats.docs.find((d) => d.id === 'lifetime')!;
+    expect(life.data()).toMatchObject({ v: 1, scope: 'lifetime', totals: { driveCount: 6, distanceMi: 120, chargeCount: 3 } });
+    expect(life.data().computedAt.toMillis()).toBe(three);
+    expect(life.data().totals.cost).toBeCloseTo(18.4 + 20 + 1.1, 2); // the bill applied just before
+    expect(life.data().patterns.driveStarts).toHaveLength(168);
+    expect((await fs.collection(`vehicles/${SOLD_VIN}/stats`).get()).size).toBe(0);
+
+    await runNightly(fs, three + 86_400_000, 'America/Boise', api);
+    expect((await fs.doc(`vehicles/${FAKE_VIN}/stats/lifetime`).get()).updateTime!.isEqual(life.updateTime!)).toBe(true);
+
+    await drives.doc('later').set({ startAt: Timestamp.fromMillis(three + 3600_000), endAt: Timestamp.fromMillis(three + 5400_000), day: '2025-06-11', distanceMi: 12 });
+    await fs.doc(`vehicles/${FAKE_VIN}`).update({ 'totals.driveCount': 7, 'totals.lastAt': Timestamp.fromMillis(three + 5400_000) });
+    await runNightly(fs, three + 2 * 86_400_000, 'America/Boise', api);
+    expect((await fs.doc(`vehicles/${FAKE_VIN}/stats/lifetime`).get()).data()!.totals.driveCount).toBe(7);
   });
 });

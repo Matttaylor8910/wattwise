@@ -26,6 +26,7 @@ import {
   type Sample,
 } from '../types';
 import { haversineM } from '../util/geo';
+import { advanceHistory, type HistoryResult } from './history';
 
 export interface VehicleIo {
   /** Free cached snapshot. */
@@ -44,6 +45,10 @@ export interface TickOptions {
   throttle: ThrottleLevel;
   /** Manual refresh: sample now regardless of schedule. */
   force?: boolean;
+  /** Record live history (daily states and samples) in this timezone. Off when absent. */
+  history?: { tz: string };
+  /** A wake was sent just before this tick (counted in the day's footprint). */
+  woke?: boolean;
 }
 
 export interface TickResult {
@@ -56,6 +61,8 @@ export interface TickResult {
   /** A full (paid) sample was ingested this tick. */
   sampled: boolean;
   note?: string;
+  /** Live history produced by this tick, when it is being recorded. */
+  history?: HistoryResult;
 }
 
 export function newPollState(vin: string, now: number): PollState {
@@ -644,6 +651,9 @@ export async function tickVehicle(prev: PollState, io: VehicleIo, opts: TickOpti
   const effects: Effect[] = [];
   let sampled = false;
   let note: string | undefined;
+  // For live history: was a billed request made, and what was observed.
+  let paid = false;
+  let seen: Sample | undefined;
 
   if (conn !== 'unknown' && conn !== s.conn) {
     if (conn === 'online') {
@@ -734,6 +744,7 @@ export async function tickVehicle(prev: PollState, io: VehicleIo, opts: TickOpti
           const stamped = { ...x, t: Math.min(now, Math.max(dataT, s.known?.t ?? 0)) };
           if (now - dataT <= sec(CADENCE.probeFreshS)) {
             ingestSample(s, stamped, effects);
+            seen = stamped;
           } else {
             // Old news (for example the first answer after a long sleep): good enough to
             // show, not good enough to open or close a charge on.
@@ -757,8 +768,11 @@ export async function tickVehicle(prev: PollState, io: VehicleIo, opts: TickOpti
     } else if (wantPaid) {
       const r = await io.sample();
       s.lastPaidAt = now;
+      // Tesla bills every answer below 500, so a 408 or a 429 counts too.
+      paid = r.kind !== 'error' || (r.status > 0 && r.status < 500);
       if (r.kind === 'ok') {
         sampled = true;
+        seen = { ...r.sample, t: now };
         const hadTrigger = s.trigger;
         delete s.trigger;
         delete s.rateLimitedUntil;
@@ -803,6 +817,9 @@ export async function tickVehicle(prev: PollState, io: VehicleIo, opts: TickOpti
   }
 
   updateTimers(s, now);
+  const history = opts.history
+    ? advanceHistory(s, { now, tz: opts.history.tz, paid, woke: opts.woke, seen })
+    : undefined;
 
   let publish = false;
   const sig = publishSignature(s);
@@ -813,5 +830,5 @@ export async function tickVehicle(prev: PollState, io: VehicleIo, opts: TickOpti
   }
 
   const changed = comparable(s) !== comparable(prev);
-  return { state: s, effects, changed, publish, sampled, note };
+  return { state: s, effects, changed, publish, sampled, note, history };
 }

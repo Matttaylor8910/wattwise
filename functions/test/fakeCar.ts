@@ -90,7 +90,7 @@ export interface RunLog {
 export async function run(
   frames: (minute: number) => CarFrame,
   minutes: number,
-  opts: { start?: PollState; throttle?: ThrottleLevel; from?: number } = {},
+  opts: { start?: PollState; throttle?: ThrottleLevel; from?: number; history?: { tz: string } } = {},
 ): Promise<RunLog> {
   let state = opts.start ?? newPollState(FAKE_VIN, T0);
   const log: RunLog = { state, effects: [], paid: 0, probes: 0, paidAt: [], results: [], writes: 0 };
@@ -117,7 +117,7 @@ export async function run(
           return { kind: 'ok', sample: { t: now, ...f.car } as Sample };
         },
       },
-      { now, conn: f.conn, throttle: opts.throttle ?? 0, force: f.force },
+      { now, conn: f.conn, throttle: opts.throttle ?? 0, force: f.force, history: opts.history },
     );
     if (r.changed) log.writes++;
     log.effects.push(...r.effects);

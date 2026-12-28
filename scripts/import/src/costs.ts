@@ -90,12 +90,17 @@ async function main() {
     const gaps: number[] = [];
     const ratios: number[] = [];
     const unmatched: Session[] = [];
+    // Charges that already carry several bills (see reconcile.ts) keep them.
+    const settled = new Set<string>();
+    for (const d of charges.docs) for (const id of (d.data().teslaSessionIds as string[] | undefined) ?? []) settled.add(id);
+    const lockedCharges = new Set(charges.docs.filter((d) => d.data().teslaSessionIds).map((d) => d.id));
     for (const s of [...mine].sort((x, y) => x.startS - y.startS)) {
+      if (settled.has(s.id)) continue;
       let best: (typeof cands)[number] | undefined;
       let bestScore = Infinity;
       for (const c of cands) {
         const gap = Math.abs(c.startS - s.startS);
-        if (gap > MATCH_WINDOW_S || matchOf.has(c.id) || !(c.dc || c.kwh > 5)) continue;
+        if (gap > MATCH_WINDOW_S || matchOf.has(c.id) || lockedCharges.has(c.id) || !(c.dc || c.kwh > 5)) continue;
         const score = gap + (c.dc ? 0 : 600);
         if (score < bestScore) {
           best = c;
@@ -115,7 +120,7 @@ async function main() {
     let overlapMatched = 0;
     for (const s of unmatched.splice(0)) {
       const c = cands
-        .filter((x) => x.dc && !matchOf.has(x.id) && x.startS <= s.stopS + 600 && x.endS >= s.startS - 600)
+        .filter((x) => x.dc && !matchOf.has(x.id) && !lockedCharges.has(x.id) && x.startS <= s.stopS + 600 && x.endS >= s.startS - 600)
         .sort((x, y) => Math.abs(x.startS - s.startS) - Math.abs(y.startS - s.startS))[0];
       if (!c) {
         unmatched.push(s);
@@ -159,7 +164,7 @@ async function main() {
         const data: Record<string, unknown> = { cost: s.total, currency: s.currency, costSource: 'tesla', teslaSessionId: s.id };
         if (s.kwh) data.billedKwh = s.kwh;
         if (s.site && !c.place) data.place = s.site;
-        if (c.costSource !== 'tesla' || c.cost !== s.total) writes.push({ ref: doc.ref, data });
+        if (c.costSource !== 'tesla' || (c.cost ?? 0) !== s.total) writes.push({ ref: doc.ref, data });
         stat.tesla++;
         stat.teslaUsd += s.total;
         if (s.total === 0) stat.teslaFree++;

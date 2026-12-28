@@ -3,7 +3,7 @@
  *
  * 1. Billed Supercharger sessions that no recorded charge matches become charge docs
  *    (`source: 'tesla'`): time, site, billed energy and cost, but no battery levels.
- * 2. Where two consecutive Supercharger stops have no recorded drive between them, the
+ * 2. Where two consecutive Supercharger stops (however far apart in time) have no recorded drive between them, the
  *    road route between the two sites is estimated and stored for the map in
  *    `routeBundles/{YYYY-MM}_est` (route ids start `est_`, `est: true`).
  *
@@ -28,7 +28,6 @@ const opt = (n: string) => (argv.includes(n) ? argv[argv.indexOf(n) + 1] : undef
 const commit = flag('--commit');
 /** Battery-side energy is about 5% less than billed energy on the matched sessions. */
 const BILLED_TO_BATTERY = 1.05;
-const MAX_LEG_GAP_S = 10 * 3600;
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -47,7 +46,8 @@ function loadPublicSites(path: string | undefined): PublicSite[] {
   return out;
 }
 
-function lookupPublic(sites: PublicSite[], name: string): LatLng | undefined {
+function lookupPublic(sites: PublicSite[], raw: string): LatLng | undefined {
+  const name = raw.replace(/\s*\([^)]*\)\s*/g, ' ').trim();
   const exact = sites.find((s) => s.name === norm(name));
   if (exact) return exact.at;
   const [city = '', ...rest] = name.split(' - ');
@@ -113,7 +113,31 @@ async function main() {
   const cache: Record<string, Leg & { s: number }> = cachePath && existsSync(cachePath) ? JSON.parse(readFileSync(cachePath, 'utf8')) : {};
   const sessionById = new Map(sessions.map((s) => [s.id, s]));
 
-  const vehicles = await db.collection('vehicles').get();
+  type Veh = { id: string; ref: FirebaseFirestore.DocumentReference; data(): FirebaseFirestore.DocumentData | undefined };
+  const vehicles: { docs: Veh[] } = { docs: (await db.collection('vehicles').get()).docs };
+  // --add <vin tail>:<name>:<model> creates a history-only vehicle for a car that only Tesla's bills know.
+  const add = opt('--add')?.split(':');
+  if (add) {
+    const [tailArg = '', name = 'Tesla', model = 'unknown'] = add;
+    const vin = [...new Set(sessions.map((s) => s.vin))].find((x) => x.endsWith(tailArg));
+    if (!vin) throw new Error(`No billed sessions for a VIN ending ${tailArg}`);
+    if (!vehicles.docs.some((d) => d.id === vin)) {
+      const own = sessions.filter((s) => s.vin === vin).map((s) => s.startS);
+      const data = {
+        vin,
+        name,
+        model,
+        sold: true,
+        historyOnly: true,
+        totals: { driveCount: 0, distanceMi: 0, chargeCount: 0, energyAddedKwh: 0, cost: 0, firstAt: Timestamp.fromMillis(Math.min(...own) * 1000), lastAt: Timestamp.fromMillis(Math.max(...own) * 1000) },
+        range100: {},
+      };
+      const ref = db.collection('vehicles').doc(vin);
+      if (commit) await ref.set(data);
+      vehicles.docs.push({ id: vin, ref, data: () => data });
+      console.log(`…${vin.slice(-4)}: new history-only vehicle "${name}" (${model})`);
+    }
+  }
   const chargesOf = new Map<string, FirebaseFirestore.QuerySnapshot>();
   const known = new Map<string, LatLng[]>();
   for (const v of vehicles.docs) {
@@ -141,7 +165,10 @@ async function main() {
     const tail = vin.slice(-4);
     const charges = chargesOf.get(vin)!;
     const have = new Map<string, FirebaseFirestore.DocumentData>();
-    for (const d of charges.docs) if (d.data().teslaSessionId) have.set(d.data().teslaSessionId, d.data());
+    for (const d of charges.docs) {
+      const c = d.data();
+      for (const id of [c.teslaSessionId, ...((c.teslaSessionIds as string[] | undefined) ?? [])]) if (id) have.set(id, c);
+    }
     const mine = sessions.filter((s) => s.vin === vin).sort((a, b) => a.startS - b.startS);
 
     // 1. Charges for billed sessions nothing matched.
@@ -177,7 +204,7 @@ async function main() {
     }
     const span = (xs: Session[]) => (xs.length ? `${new Date(xs[0]!.startS * 1000).toISOString().slice(0, 7)} to ${new Date(xs.at(-1)!.startS * 1000).toISOString().slice(0, 7)}` : '');
     console.log(
-      `…${tail}: billed sessions ${mine.length}, already on a charge ${have.size}, to add ${newDocs.length} (${span(missing)}): ` +
+      `…${tail}: billed sessions ${mine.length}, already on a charge ${mine.filter((s) => have.has(s.id)).length}, to add ${newDocs.length} (${span(missing)}): ` +
         `${r2(newDocs.reduce((t, d) => t + d.kwh, 0))} kWh, $${r2(newDocs.reduce((t, d) => t + d.cost, 0))}; site located from recorded charges ${located.recorded}, public list ${located.public}, not found ${located.none}`,
     );
     if (unresolved.size) console.log(`…${tail}: sites not found: ${[...unresolved].join(' | ')}`);
@@ -202,7 +229,7 @@ async function main() {
         const gap = b.s.startS - a.s.stopS;
         const crow = haversineM(a.at, b.at);
         if (crow < 8000) skipped.sameSite++;
-        else if (gap <= 0 || gap > MAX_LEG_GAP_S) skipped.tooLong++;
+        else if (gap <= 0) skipped.tooLong++;
         else if (driveBetween(a.s.stopS, b.s.startS)) skipped.recorded++;
         else if (crow / gap > 40) skipped.implausible++;
         else {
@@ -243,7 +270,7 @@ async function main() {
       });
     }
     if (newDocs.length) {
-      const totals = (v.data().totals ?? {}) as Record<string, unknown>;
+      const totals = (v.data()?.totals ?? {}) as Record<string, unknown>;
       const inc: Record<string, unknown> = {};
       if ('chargeCount' in totals) inc['totals.chargeCount'] = FieldValue.increment(newDocs.length);
       if ('energyAddedKwh' in totals) inc['totals.energyAddedKwh'] = FieldValue.increment(newDocs.reduce((t, d) => t + d.kwh, 0));

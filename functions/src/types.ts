@@ -27,6 +27,8 @@ export interface UserSettings {
   defaultVin?: string;
   notifications: NotificationSettings;
   budgetUsd: number;
+  /** What the car is compared with for savings and CO2 (docs/STATS.md). */
+  comparison: { mpg: number; gasPricePerGal: number; gridKgPerKwh: number; chargeLossPct: number };
 }
 
 /** Must match the web app's DEFAULT_SETTINGS value for value. */
@@ -50,6 +52,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
     quietHours: { enabled: false, startHour: 22, endHour: 7 },
   },
   budgetUsd: 4,
+  comparison: { mpg: 27.2, gasPricePerGal: 3.32, gridKgPerKwh: 0.348, chargeLossPct: 10 },
 };
 
 export type NotificationType =
@@ -238,6 +241,51 @@ export interface ChargeAcc {
   stoppedState?: string;
 }
 
+/** vehicles/{vin}/daily/{day} (docs/STATS.md). Minutes count from local midnight. */
+export type DayState = 'online' | 'asleep' | 'offline' | 'driving' | 'charging';
+
+export interface DaySample {
+  /** Minute of the day. */
+  m: number;
+  soc: number;
+  rangeMi?: number;
+  usableSoc?: number;
+  inC?: number;
+  outC?: number;
+  tpms?: [number, number, number, number];
+  sentry?: boolean;
+  climate?: boolean;
+}
+
+export interface DailyDoc {
+  day: string;
+  states: { s: DayState; from: number; to: number }[];
+  asleepMin: number;
+  onlineMin: number;
+  offlineMin: number;
+  drivingMin: number;
+  chargingMin: number;
+  samples: DaySample[];
+  paidRequests: number;
+  wakes: number;
+}
+
+/** The day being recorded, buffered in the poll state (see poller/history.ts). */
+export interface HistAcc {
+  day: string;
+  /** Finished intervals of the day. */
+  states: { s: DayState; from: number; to: number }[];
+  /** The state in force since minute `curFrom`; its end is only known when it changes. */
+  cur?: DayState;
+  curFrom: number;
+  samples: DaySample[];
+  paid: number;
+  wakes: number;
+  /** Software version last recorded, and when a sample last reported it. */
+  sw?: string;
+  swSeenT?: number;
+}
+
 export interface NotifyMark {
   /** Episode key: the same key is never notified twice. */
   k: string;
@@ -296,6 +344,9 @@ export interface PollState {
   pubSig?: string;
   pubAt?: number;
   identSig?: string;
+
+  /** Live history buffer for the current local day. */
+  hist?: HistAcc;
 }
 
 export interface DriveDraft {

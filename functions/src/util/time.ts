@@ -103,3 +103,22 @@ export function inQuietHours(hour: number, startHour: number, endHour: number): 
     ? hour >= startHour && hour < endHour
     : hour >= startHour || hour < endHour;
 }
+
+/**
+ * Epoch ms of `hour`:00 local time on a `YYYY-MM-DD` day. For an hour skipped by
+ * a DST change the result lands just after the jump; for a repeated hour, on one of the two.
+ */
+export function localTimeToMs(day: string, hour: number, tz: string): number {
+  const y = Number(day.slice(0, 4));
+  const m = Number(day.slice(5, 7));
+  const d = Number(day.slice(8, 10));
+  const want = Date.UTC(y, m - 1, d, hour);
+  let t = want;
+  for (let i = 0; i < 3; i++) {
+    const p = localParts(t, tz);
+    const diff = want - Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute);
+    if (diff === 0) break;
+    t += diff;
+  }
+  return t;
+}

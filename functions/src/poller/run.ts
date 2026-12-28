@@ -14,12 +14,13 @@ import { sendAll, type PushSender } from '../notify/send';
 import { TeslaApiError, type TeslaApi } from '../tesla/client';
 import { modelFrom } from '../tesla/normalize';
 import { NotLinkedError } from '../tesla/tokens';
-import type { BuiltCharge, BuiltDrive, Connectivity, PollState } from '../types';
+import type { BuiltCharge, BuiltDrive, Connectivity, DailyDoc, PollState } from '../types';
 import type { UsageMeter } from '../usage';
 import { vinTail } from '../util/units';
 import { tickVehicle, type ThrottleLevel, type TickResult } from './machine';
+import { dailyDoc, flushDue, minuteOfDay } from './history';
 import { buildCharge, buildDrive } from './records';
-import { ROSTER_DOC, acquireLease, commitTick, loadPollState, type Identity } from './store';
+import { ROSTER_DOC, acquireLease, commitTick, loadPollState, writeDaily, type Identity } from './store';
 
 export interface Runtime {
   fs: Firestore;
@@ -34,10 +35,13 @@ const ROSTER_TTL_MS = 10 * 60_000;
 
 let roster: { vins: string[]; at: number } | undefined;
 let pausedUntil = 0;
+/** When each vehicle's day document was last written by this instance. */
+const dailyFlushedAt = new Map<string, number>();
 
 export function invalidateRoster(): void {
   roster = undefined;
   pausedUntil = 0;
+  dailyFlushedAt.clear();
 }
 
 /** VINs to poll: linked, not sold. Maintained by teslaExchange / teslaUnlink / the hourly job. */
@@ -98,10 +102,11 @@ export async function processVehicle(
   rt: Runtime,
   vin: string,
   conn: Connectivity,
-  opts: { throttle: ThrottleLevel; force?: boolean },
+  opts: { throttle: ThrottleLevel; force?: boolean; woke?: boolean },
 ): Promise<VehicleOutcome> {
   const { fs } = rt;
   const now = rt.now();
+  const tz = (await appConfigCache.get(now)).timezone;
   const { state: base } = await loadPollState(fs, vin, now);
   if ((base.leaseUntil ?? 0) > now && base.leaseBy !== INSTANCE) {
     return { conn, sampled: false, committed: false, note: 'leased' };
@@ -122,7 +127,7 @@ export async function processVehicle(
         return rt.tesla.vehicleData(vin, rt.now());
       },
     },
-    { now, conn, throttle: opts.throttle, force: opts.force },
+    { now, conn, throttle: opts.throttle, force: opts.force, history: { tz }, woke: opts.woke },
   );
   if (result.note === 'error 0' && !leased) {
     // Another process holds this vehicle: drop this tick's view entirely.
@@ -137,8 +142,27 @@ export async function processVehicle(
   if (state.probeDistrustUntil !== undefined && state.probeDistrustUntil !== base.probeDistrustUntil) {
     logger.warn('a drive started without the cached snapshot showing it: not relying on it for a week', { vin: vinTail(vin) });
   }
+  // Live history: a day that just ended, plus today's document when its state changed or it is due.
+  const hist = result.history;
+  const daily: DailyDoc[] = [];
+  if (hist?.closed) daily.push(hist.closed);
+  if (state.hist && flushDue(state.hist, dailyFlushedAt.get(vin), now, hist?.transition === true || hist?.closed !== undefined)) {
+    daily.push(dailyDoc(state.hist, minuteOfDay(now, tz)));
+  }
+  /** The periodic rewrite on a tick with nothing else to save: one small write, no transaction. */
+  const flushOnly = async (): Promise<void> => {
+    if (daily.length === 0) return;
+    try {
+      await writeDaily(fs, vin, daily);
+      dailyFlushedAt.set(vin, now);
+    } catch (err) {
+      logger.warn('daily history write failed', { vin: vinTail(vin), error: err instanceof Error ? err.message : String(err) });
+    }
+  };
+
   const pending = hasPendingConditions(state);
   if (!result.changed && !leased && result.effects.length === 0 && !pending) {
+    await flushOnly();
     return { conn, sampled: false, committed: false, note: result.note };
   }
 
@@ -177,6 +201,7 @@ export async function processVehicle(
   if (sig !== undefined) state.identSig = sig;
 
   if (!result.changed && !leased && !marksChanged && identity === undefined) {
+    await flushOnly();
     return { conn, sampled: false, committed: false, note: result.note };
   }
 
@@ -189,7 +214,10 @@ export async function processVehicle(
     identity,
     drives,
     charges,
+    daily,
+    software: hist?.software,
   });
+  if (commit.outcome === 'ok' && daily.length > 0) dailyFlushedAt.set(vin, now);
   if (commit.outcome === 'sold') {
     logger.info('vehicle is marked sold: dropping it from the roster', { vin: vinTail(vin) });
     await syncRoster(fs, now);
@@ -275,7 +303,9 @@ export async function refreshVehicle(rt: Runtime, vin: string, wake: boolean): P
   const throttle = await rt.meter.level(rt.fs, rt.now(), tz);
 
   let conn = await rt.tesla.vehicleState(vin);
+  let woke = false;
   if (conn !== 'online' && wake && allowPaid) {
+    woke = true;
     try {
       conn = await rt.tesla.wake(vin);
     } catch (err) {
@@ -290,7 +320,7 @@ export async function refreshVehicle(rt: Runtime, vin: string, wake: boolean): P
 
   let ok = false;
   try {
-    const out = await processVehicle(rt, vin, conn, { throttle, force: allowPaid });
+    const out = await processVehicle(rt, vin, conn, { throttle, force: allowPaid, woke });
     ok = conn === 'online' ? out.sampled : out.note !== 'conflict';
   } finally {
     await rt.meter.flush(rt.fs, rt.now(), tz, true).catch(() => undefined);

@@ -2,7 +2,8 @@
  * Hourly housekeeping: roster sync (so a vehicle marked sold stops being
  * polled), expired OAuth states, and the notifications that run on the clock
  * rather than on vehicle events (plug-in reminder, weekly summary, monthly
- * cost, expired Tesla link).
+ * cost, expired Tesla link). Once a night it also recomputes the insights
+ * documents (docs/STATS.md) for the vehicles being polled.
  */
 import { FieldPath, Timestamp, type Firestore } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions/v2';
@@ -19,12 +20,17 @@ import {
 } from './notify/engine';
 import { sendToUser, type PushSender } from './notify/send';
 import { syncRoster } from './poller/run';
+import { computeActiveVehicleStats } from './stats/run';
+import { syncTeslaBilling, type BillingApi } from './tesla/billing';
+import { NotLinkedError } from './tesla/tokens';
 import type { Place } from './types';
-import { dayKey, monthKey } from './util/time';
+import { dayKey, localParts, monthKey } from './util/time';
 import { fmtUsd } from './util/units';
 
 const MARKS_DOC = 'private/notifyMarks';
 const OAUTH_STATE_TTL_MS = 10 * 60_000;
+/** Local hour of the nightly stats run: the household is asleep and yesterday is complete. */
+export const STATS_HOUR = 3;
 
 interface Marks {
   plugin?: Record<string, string>;
@@ -101,7 +107,44 @@ async function weekTotals(fs: Firestore, vehicles: readonly VehicleRow[], now: n
 
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 
-export async function runHourly(fs: Firestore, sender: PushSender, now: number): Promise<void> {
+/**
+ * The 03:00 hour of the household's day: first Tesla's charging bills become
+ * the cost of the matching fast charges, then the insights are recomputed for
+ * every linked, unsold vehicle (sold vehicles are never recomputed here). A
+ * vehicle with nothing new since its last run costs two reads; otherwise one
+ * read per drive and charge. Never throws.
+ */
+export async function runNightly(fs: Firestore, now: number, timezone: string, billing?: BillingApi): Promise<void> {
+  if (localParts(now, timezone).hour !== STATS_HOUR) return;
+  const log = (message: string, data: Record<string, unknown>): void => logger.info(message, data);
+  let costsChanged: string[] = [];
+  if (billing) {
+    try {
+      costsChanged = (await syncTeslaBilling(fs, billing, now, log)).changed;
+    } catch (err) {
+      if (!(err instanceof NotLinkedError)) {
+        logger.warn('tesla billing sync failed', { error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+  }
+  try {
+    await computeActiveVehicleStats(fs, now, log, costsChanged);
+  } catch (err) {
+    logger.error('nightly stats failed', { error: err instanceof Error ? err.message : String(err) });
+  }
+}
+
+export async function runHourly(fs: Firestore, sender: PushSender, now: number, billing?: BillingApi): Promise<void> {
+  try {
+    await runHourlyNotifications(fs, sender, now);
+  } finally {
+    // After everything else, and whatever happened to it.
+    const tz = await loadAppConfig(fs).then((c) => c.timezone, () => undefined);
+    if (tz) await runNightly(fs, now, tz, billing);
+  }
+}
+
+async function runHourlyNotifications(fs: Firestore, sender: PushSender, now: number): Promise<void> {
   await syncRoster(fs, now).catch((err) => logger.warn('roster sync failed', { error: String(err) }));
   await cleanupOauthStates(fs, now).catch((err) => logger.warn('oauth state cleanup failed', { error: String(err) }));
 

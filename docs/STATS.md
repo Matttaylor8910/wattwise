@@ -40,6 +40,13 @@ can be greyed out.
   each fast charge it bills gets `cost` = the billed total, `costSource: 'tesla'`,
   `teslaSessionId` and `billedKwh`; a cost entered by hand (`costSource: 'manual'`) is never
   replaced. The month's and the vehicle's cost totals move by the difference.
+- **Sessions known only from a bill** (`source: 'tesla'`) have energy, cost, place and usually a
+  position, but no battery level, range, power or series. They count in energy, cost, cycles, top
+  places, patterns and visited regions, and are skipped by `k`, capacity, the level histograms, the
+  DC curve, `acPowerHist`, `chargeDays` and the charge records that need power. A drive with such a
+  session inside it is left out of efficiency (how much it added is unknown), and no parked loss is
+  measured across one. Estimated routes (`routeBundles/{YYYY-MM}_est`) are never read: they are not
+  drives, distance, cells or regions here.
 - Local time everywhere (household timezone). Weekday 0 = Monday.
 
 ## `vehicles/{vin}/stats/lifetime` and `vehicles/{vin}/stats/year_{YYYY}`
@@ -59,7 +66,7 @@ type Rec = { value: number, id?: string, at?: Timestamp, day?: string, label?: s
 
   totals: {
     driveCount: number, distanceMi: number, driveDurationS: number, ratedMiUsed: number,
-    daysDriven: number, daysCovered: number,
+    daysDriven: number, daysCovered: number,            // daysCovered = first to last day with a drive (any event when there are no drives)
     chargeCount: number, topUpCount: number,            // topUp = under 1 kWh
     energyAddedKwh: number, chargeDurationS: number,
     cost: number, costKnownKwh: number,                 // kWh on charges that have a cost
@@ -76,7 +83,7 @@ type Rec = { value: number, id?: string, at?: Timestamp, day?: string, label?: s
     coldestDriveC?: Rec, hottestDriveC?: Rec,
     biggestChargeKwh?: Rec, peakChargeKw?: Rec, longestChargeS?: Rec, lowestBatteryPct?: Rec,
     busiestMonthMi?: Rec, busiestWeekMi?: Rec,          // label = 'YYYY-MM' or ISO week start day
-    longestStreakDays?: Rec, longestTripMi?: Rec        // consecutive days driven; trip id in `id`
+    longestStreakDays?: Rec, longestTripMi?: Rec        // consecutive days driven: `day` = the streak's LAST day, `label` = its first; trip id in `id`
   },
 
   byTemp: { tempC: number, b: Bucket }[],               // lower bound of each 5 C bucket of outside temp; empty buckets are omitted
@@ -88,7 +95,7 @@ type Rec = { value: number, id?: string, at?: Timestamp, day?: string, label?: s
   driveLengthHist: { mi: number, n: number }[],         // lower bounds 0,1,2,5,10,20,50,100,200
 
   patterns: {
-    driveStarts: number[],                              // 168 counts, index = weekday * 24 + hour (Firestore has no nested arrays)
+    driveStarts: number[],                              // flat list of 168 counts, index = weekday * 24 + hour, weekday 0 = Monday (Firestore has no nested arrays)
     chargeStarts: number[],                             // same layout; top-ups excluded
     driveMiByWeekday: number[],                         // length 7
     offPeakChargeKwhPct?: number                        // share of AC kWh started 22:00-06:00
@@ -96,6 +103,7 @@ type Rec = { value: number, id?: string, at?: Timestamp, day?: string, label?: s
 
   charging: {
     startSocHist: number[], endSocHist: number[],       // 20 buckets of 5%, session counts (top-ups excluded)
+    chargeDays: number,                                 // days on which a session ended at a known level: the denominator for daysEndedAbove90
     daysEndedAbove90: number, sessionsToFull: number,   // days with a charge ending above 90%; sessions ending at 99% or more
     dcCurve: { soc: number, medianKw: number, p90Kw: number, n: number }[],   // per 5% of battery
     acPowerHist: { kw: number, n: number }[],           // session max power, lower bounds 0,2,4,8,12,16
@@ -111,7 +119,8 @@ type Rec = { value: number, id?: string, at?: Timestamp, day?: string, label?: s
   },
 
   visited: {
-    regions: { code: string, name: string, country: string, drives: number, firstDay: string, lastDay: string }[],  // US states, Canadian provinces, Mexican states; code is ISO 3166-2 ("US-ID"), country is "US" | "CA" | "MX"
+    regions: { code: string, name: string, country: string, drives: number, firstDay: string, lastDay: string }[],  // US states, Canadian provinces, Mexican states; code is ISO 3166-2 ("US-ID"), country is "US" | "CA" | "MX";
+                                                        // from drive routes and charge locations: `drives` is 0 where only a charge is known
     countries: string[],
     farthestFromHomeMi?: number
   },
@@ -139,11 +148,13 @@ from home, until it came back. Home is the place flagged `isHome`, else the most
 parking spot; because a household moves, home is worked out over time (the spot where the car
 spent most nights in the surrounding weeks), and a trip that ends at a new home is titled
 "Idaho to Washington, 2 days". A trip still under way at the end of the data is included.
-`{ computedAt, trips: { id: string, startDay: string, endDay: string, days: number, distanceMi: number, driveCount: number, driveDurationS: number, chargeCount: number, kwh: number, cost?: number, chargeDurationS: number, effPct?: number, farthestMi: number, regions: string[], title: string, firstDriveId: string, lastDriveId: string }[] }`
+`{ computedAt, trips: { id: string, startDay: string, endDay: string, days: number, distanceMi: number, driveCount: number, driveDurationS: number, chargeCount: number, kwh: number, cost?: number, chargeDurationS: number, effPct?: number, farthestMi: number, regions: string[], title: string, startAt: Timestamp, endAt: Timestamp, firstDriveId: string, lastDriveId: string, firstChargeId?: string, lastChargeId?: string }[] }`
 Newest first, at most 200. `id` is the first drive's start in epoch seconds. `regions` holds region
 codes (as in `visited.regions`) in the order entered. `title` is generated from regions, e.g.
 "Oregon and Washington, 4 days". `chargeCount` and `chargeDurationS` leave out top-ups; `kwh` and
-`cost` include everything. The client loads the trip's drives by `startAt` range for the map.
+`cost` include everything. `startAt` is the start of the first drive and `endAt` the end of the last;
+`firstChargeId` and `lastChargeId` are the first and last charge between them (absent when none).
+The client loads the trip's drives by `startAt` range for the map.
 
 ## `vehicles/{vin}/stats/drain`
 

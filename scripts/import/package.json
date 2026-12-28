@@ -8,6 +8,7 @@
     "import": "tsx src/main.ts",
     "costs": "tsx src/costs.ts",
     "missing": "tsx src/missing.ts",
+    "reconcile": "tsx src/reconcile.ts",
     "test": "tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
