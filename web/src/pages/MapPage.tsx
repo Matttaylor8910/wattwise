@@ -100,7 +100,7 @@ export default function MapPage() {
         tolerance: 0.5,
         data: {
           type: 'FeatureCollection',
-          features: routes.map((r) => ({ type: 'Feature', properties: { id: r.id }, geometry: { type: 'LineString', coordinates: r.coords } })),
+          features: routes.map((r) => ({ type: 'Feature', properties: { id: r.id, est: !!r.est }, geometry: { type: 'LineString', coordinates: r.coords } })),
         },
       });
       map.addLayer(
@@ -111,8 +111,9 @@ export default function MapPage() {
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           // Low opacity: every pass over the same road adds up, so familiar roads glow.
           paint: {
-            'line-color': '#C8F135',
-            'line-opacity': ['interpolate', ['linear'], ['zoom'], 4, 0.3, 8, 0.16, 11, 0.12, 14, 0.16],
+            // Estimated legs are driven once, so they are drawn in blue and more solid.
+            'line-color': ['case', ['get', 'est'], '#6FB1FF', '#C8F135'],
+            'line-opacity': ['interpolate', ['linear'], ['zoom'], 4, ['case', ['get', 'est'], 0.5, 0.3], 8, ['case', ['get', 'est'], 0.45, 0.16], 11, ['case', ['get', 'est'], 0.45, 0.12], 14, ['case', ['get', 'est'], 0.45, 0.16]],
             'line-width': ['interpolate', ['linear'], ['zoom'], 4, 1, 10, 1.6, 14, 3, 17, 5],
           },
         },
@@ -212,7 +213,8 @@ export default function MapPage() {
       const first = firsts.length ? new Date(Math.min(...firsts.map((d) => d.getTime()))) : null;
       return { mi, drives, when: first ? `since ${monthLabel(monthKey(first, tz))}` : '' };
     }
-    return { mi: visibleRoutes.reduce((s, r) => s + r.mi, 0), drives: visibleRoutes.length, when: `in ${year}` };
+    const recorded = visibleRoutes.filter((r) => !r.est);
+    return { mi: recorded.reduce((s, r) => s + r.mi, 0), drives: recorded.length, when: `in ${year}` };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [year, who, vehicles, visibleRoutes, tz]);
 
@@ -283,14 +285,17 @@ export default function MapPage() {
                 <div className="k">
                   {pickedVehicle ? vehicleLabel(pickedVehicle) : 'Drive'}, {monthLabel(picked.month)}
                 </div>
+                {picked.est && <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>Estimated route between two Supercharger stops</div>}
                 <div className="n" style={{ fontSize: 22, marginTop: 4 }}>
                   {fmt.trip(picked.mi)}
                 </div>
               </div>
               <div style={{ display: 'flex', gap: 6, alignItems: 'center', flex: 'none' }}>
-                <Link className="btn primary small" to={`/drives/${picked.vin}/${picked.id}`}>
-                  Open drive
-                </Link>
+                {!picked.est && (
+                  <Link className="btn primary small" to={`/drives/${picked.vin}/${picked.id}`}>
+                    Open drive
+                  </Link>
+                )}
                 <button className="iconbtn" aria-label="Clear selection" onClick={() => setPicked(null)}>
                   <Icon name="close" />
                 </button>

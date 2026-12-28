@@ -149,9 +149,11 @@ Imported drive ids are `ts_<teslascope id>`. Live ids are `<startAt epoch second
   teslaSessionId?: string, billedKwh?: number,          // set with costSource 'tesla'
   lat?: number, lng?: number, place?: string, odometerMi?: number,
   series?: { t: number[], power: number[], battery: number[] },   // at most 240 points
-  source: 'teslascope' | 'live', sourceId?: string
+  source: 'teslascope' | 'live' | 'tesla', sourceId?: string
 }
 ```
+A charge with `source: 'tesla'` was rebuilt from a Tesla bill because nothing recorded it. It has
+time, site, cost and energy (billed kWh / 1.05), but no battery levels, range or series.
 
 ### `vehicles/{vin}/monthly/{YYYY-MM}` (member-readable)
 Pre-aggregated so charts never read every drive. The importer writes them for history;
@@ -169,7 +171,12 @@ functions keep the current month up to date as drives and charges finish.
 ### `vehicles/{vin}/routeBundles/{YYYY-MM}` (member-readable)
 All routes of one month in one document for the map. Polylines here are simplified
 harder (about 40 m tolerance). If a month would pass 900 KB, split into `YYYY-MM_2`, and so on.
-`{ month: string, year: number, routes: { id: string, p: string, mi: number }[] }`
+`{ month: string, year: number, routes: { id: string, p: string, mi: number, est?: true }[] }`
+
+`{YYYY-MM}_est` documents hold estimated road routes between consecutive Supercharger stops that
+have no recorded drive between them (`est: true`, ids start `est_`, no matching drive document).
+They are for the map only and are not counted in any distance or drive total. The month's
+`monthly` document carries `estRouteCount` and `estRouteMi`.
 
 ### `places/{id}` (members read and write)
 `{ name: string, lat: number, lng: number, radiusM: number, ratePerKwh?: number, isHome?: boolean }`

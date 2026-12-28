@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router';
 import { Icon } from '../components/icons';
+import Comparison from '../components/settings/Comparison';
 import Cost from '../components/settings/Cost';
 import Notifications from '../components/settings/Notifications';
 import Places from '../components/settings/Places';
@@ -135,6 +136,7 @@ export default function Settings() {
       </section>
 
       <Places />
+      <Comparison />
       <Cost />
 
       <section className="section" aria-labelledby="app-h">

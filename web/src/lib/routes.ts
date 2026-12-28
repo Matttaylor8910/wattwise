@@ -10,6 +10,8 @@ export interface MapRoute {
   month: string;
   mi: number;
   coords: [number, number][];
+  /** Estimated between two Supercharger stops, not recorded. */
+  est?: boolean;
 }
 
 /** Decoded routes for the session, keyed by vehicle and year. */
@@ -30,8 +32,9 @@ export async function planYears(vin: string): Promise<YearPlan[]> {
   for (const d of snap.docs) {
     const m = d.data() as Partial<Monthly>;
     const year = m.year ?? Number(d.id.slice(0, 4));
-    if (!Number.isFinite(year) || !(m.driveCount ?? 0)) continue;
-    byYear.set(year, (byYear.get(year) ?? 0) + (m.driveCount ?? 0));
+    const n = (m.driveCount ?? 0) + (m.estRouteCount ?? 0);
+    if (!Number.isFinite(year) || !n) continue;
+    byYear.set(year, (byYear.get(year) ?? 0) + n);
   }
   return [...byYear.entries()].sort((a, b) => b[0] - a[0]).map(([year, fingerprint]) => ({ vin, year, fingerprint }));
 }
@@ -47,7 +50,7 @@ function decode(vin: string, docs: { id: string; data: RouteBundle }[]): MapRout
       const coords = decodePolyline(r.p);
       if (coords.length < 2) continue;
       seen.add(r.id);
-      out.push({ id: r.id, vin, year, month, mi: r.mi ?? 0, coords });
+      out.push({ id: r.id, vin, year, month, mi: r.mi ?? 0, coords, est: r.est || undefined });
     }
   }
   return out;

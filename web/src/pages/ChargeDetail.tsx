@@ -1,20 +1,61 @@
 import { useParams } from 'react-router';
 import { SeriesChart } from '../components/charts';
+import { LineChart, type LineSeries } from '../components/insightCharts';
+import { How } from '../components/insights';
 import { Empty, Sk, Stat, Tile } from '../components/ui';
 import { money, one } from '../lib/format';
 import { useDoc } from '../lib/hooks';
 import { clock, clockShort, dayKey, dayLabel, duration } from '../lib/time';
+import { arr, num, type StatsDoc } from '../lib/statsTypes';
 import type { Charge } from '../lib/types';
 import { useData } from '../state/data';
 import { BackLink } from './DriveDetail';
 
-const SOURCE: Record<string, string> = { teslascope: 'as imported', rate: 'from your rate for this place', manual: 'entered by hand' };
+const SOURCE: Record<string, string> = { teslascope: 'From Teslascope', manual: 'Entered by hand', tesla: 'Billed by Tesla' };
+
+/**
+ * This session's power against battery level, one point per whole percent, with the car's median
+ * fast-charging curve behind it when the lifetime stats have one.
+ */
+function sessionCurve(c: Charge, life: StatsDoc | null): { series: LineSeries[]; usual: boolean; verdict?: string } | null {
+  const power = c.series?.power;
+  const battery = c.series?.battery;
+  if (!power || !battery) return null;
+  const byPct = new Map<number, number>();
+  for (let i = 0; i < Math.min(power.length, battery.length); i++) {
+    const pct = Math.round(battery[i]);
+    if (!Number.isFinite(pct) || !Number.isFinite(power[i]) || pct < 0 || pct > 100) continue;
+    byPct.set(pct, Math.max(byPct.get(pct) ?? 0, power[i]));
+  }
+  const mine = [...byPct.entries()].sort((a, b) => a[0] - b[0]).map(([x, y]) => ({ x, y }));
+  if (mine.length < 3) return null;
+  const usual = arr(life?.charging?.dcCurve)
+    .filter((p) => num(p.soc) !== undefined && num(p.medianKw) !== undefined)
+    .sort((a, b) => a.soc! - b.soc!);
+  const series: LineSeries[] = [];
+  if (usual.length > 1) series.push({ key: 'usual', label: 'Usual (median)', color: 'var(--muted)', dashed: true, width: 2, quiet: true, points: usual.map((p) => ({ x: p.soc!, y: p.medianKw! })) });
+  series.push({ key: 'mine', label: 'This session', color: 'var(--lime)', points: mine });
+  // Compare where the two overlap: each usual point against this session's nearest percent.
+  let diff = 0;
+  let n = 0;
+  for (const p of usual) {
+    const near = mine.find((m) => Math.abs(m.x - p.soc!) <= 2);
+    if (!near || p.medianKw! <= 0) continue;
+    diff += (near.y - p.medianKw!) / p.medianKw!;
+    n++;
+  }
+  const avg = n >= 2 ? (diff / n) * 100 : null;
+  const verdict = avg === null ? undefined : Math.abs(avg) < 8 ? 'About the usual speed' : `About ${Math.round(Math.abs(avg) / 5) * 5}% ${avg > 0 ? 'faster' : 'slower'} than usual`;
+  return { series, usual: usual.length > 1, verdict };
+}
 
 export default function ChargeDetail() {
   const { vin = '', id = '' } = useParams();
   const { vehicles, fmt, tz } = useData();
   const vehicle = vehicles.find((v) => v.vin === vin);
   const { data: c, loading, error } = useDoc<Charge>(vin && id ? `vehicles/${vin}/charges/${id}` : null);
+  // For a fast charge, the car's usual curve is drawn behind this session's. One cached document; fine if it is missing.
+  const { data: life } = useDoc<StatsDoc>(vin && c?.type === 'dc' ? `vehicles/${vin}/stats/lifetime` : null);
 
   const head = (
     <div className="between">
@@ -51,8 +92,18 @@ export default function ChargeDetail() {
   const avgKw = hours > 0 && c.energyAddedKwh ? c.energyAddedKwh / hours : undefined;
   const hasCost = c.cost !== undefined && c.cost > 0;
   const added = c.startRangeMi !== undefined && c.endRangeMi !== undefined ? c.endRangeMi - c.startRangeMi : undefined;
+  const billed = c.billedKwh !== undefined && c.billedKwh > 0 ? c.billedKwh : undefined;
+  // Tesla bills for energy at the charger; every other source is priced on what reached the battery.
+  const pricedKwh = c.costSource === 'tesla' && billed ? billed : c.energyAddedKwh;
+  const perKwh = hasCost && pricedKwh ? `${one((c.cost! / pricedKwh) * 100)}¢ per kWh` : null;
+  const costNote =
+    c.costSource === 'rate'
+      ? `${c.place ? `${c.place} rate` : 'Your rate'}${perKwh ? `, ${perKwh}` : ''}`
+      : [SOURCE[c.costSource ?? ''] ?? 'Recorded', perKwh].filter(Boolean).join(', ');
   const dc = c.type === 'dc';
   const color = dc ? 'var(--lime)' : 'var(--blue)';
+
+  const curve = dc ? sessionCurve(c, life) : null;
 
   return (
     <div className="page fade">
@@ -86,6 +137,27 @@ export default function ChargeDetail() {
           aria={`Charging power over the session${maxKw !== undefined ? `, peaking at ${one(maxKw)} kilowatts` : ''}`}
         />
       )}
+      {curve && (
+        <div className="card col" style={{ gap: 10 }}>
+          <div className="between baseline">
+            <span className="k">Against the usual curve</span>
+            <span className="sub" style={{ flex: 'none' }}>kW by battery %</span>
+          </div>
+          <LineChart
+            series={curve.series}
+            height={140}
+            yMin={0}
+            xMin={0}
+            xMax={100}
+            xTicks={[0, 20, 40, 60, 80, 100].map((x) => ({ x, label: `${x}%` }))}
+            xFormat={(x) => `At ${Math.round(x)}%`}
+            yFormat={(y) => `${Math.round(y)} kW`}
+            summary={curve.verdict}
+            aria={`This session's charging power against battery level${curve.usual ? ", over the car's usual fast-charging curve" : ''}. ${curve.verdict ?? ''}`}
+          />
+          {curve.usual && <How id="dcCurve" n={life?.totals?.dc?.count} unit="fast-charge sessions" label="How the usual curve is worked out" />}
+        </div>
+      )}
       {s?.t && s.battery && s.battery.length >= 2 && (
         <SeriesChart
           title="Battery"
@@ -111,8 +183,15 @@ export default function ChargeDetail() {
         <Tile
           k="Cost"
           value={hasCost ? money(c.cost) : 'Not recorded'}
-          note={hasCost ? `${c.energyAddedKwh ? `${one((c.cost! / c.energyAddedKwh) * 100)}¢ per kWh, ` : ''}${SOURCE[c.costSource ?? ''] ?? 'recorded'}` : 'add a rate for this place in Settings'}
+          note={hasCost ? costNote : 'add a rate for this place in Settings'}
         />
+        {billed !== undefined && (
+          <Tile
+            k="Billed"
+            value={`${one(billed)} kWh`}
+            note={c.energyAddedKwh && billed > c.energyAddedKwh ? `from the charger, ${Math.round((billed / c.energyAddedKwh - 1) * 100)}% more than reached the battery` : 'energy from the charger'}
+          />
+        )}
         <Tile k="Type" value={dc ? 'Fast (DC)' : 'AC'} note={c.fastChargerType || (dc ? 'direct current' : 'home or destination')} />
         {avgKw !== undefined && <Tile k="Average" value={`${one(avgKw)} kW`} note={c.odometerMi !== undefined ? `at ${fmt.dist(c.odometerMi)} ${fmt.dU}` : 'over the session'} />}
       </div>

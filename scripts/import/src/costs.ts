@@ -23,7 +23,7 @@ const args = new Set(process.argv.slice(2));
 const commit = args.has('--commit');
 
 type Place = { name: string; lat: number; lng: number; radiusM: number; ratePerKwh?: number };
-type Session = { vin: string; startS: number; stopS: number; total: number; currency: string; site?: string; id: string; kwh?: number };
+export type Session = { vin: string; startS: number; stopS: number; total: number; currency: string; site?: string; id: string; kwh?: number };
 
 function metres(aLat: number, aLng: number, bLat: number, bLng: number): number {
   const r = Math.PI / 180;
@@ -32,7 +32,7 @@ function metres(aLat: number, aLng: number, bLat: number, bLng: number): number 
   return Math.sqrt(x * x + y * y) * 6_371_000;
 }
 
-async function teslaSessions(db: Firestore): Promise<Session[]> {
+export async function teslaSessions(db: Firestore): Promise<Session[]> {
   const auth = (await db.doc('private/teslaAuth').get()).data();
   const token = auth?.accessToken as string | undefined;
   if (!token) throw new Error('No Tesla access token stored; link Tesla in the app first.');
@@ -214,7 +214,9 @@ async function main() {
   if (!commit) console.log('Dry run. Pass --commit to write.');
 }
 
-main().catch((e) => {
-  console.error(e instanceof Error ? e.message : e);
-  process.exit(1);
-});
+if (process.argv[1]?.endsWith('costs.ts')) {
+  main().catch((e) => {
+    console.error(e instanceof Error ? e.message : e);
+    process.exit(1);
+  });
+}

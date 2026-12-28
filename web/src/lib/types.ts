@@ -105,7 +105,10 @@ export interface Charge {
   maxPowerKw?: number;
   cost?: number;
   currency?: string;
-  costSource?: 'teslascope' | 'rate' | 'manual';
+  costSource?: 'teslascope' | 'rate' | 'manual' | 'tesla';
+  /** Set with costSource 'tesla': Tesla's own session id and the energy the charger billed for. */
+  teslaSessionId?: string;
+  billedKwh?: number;
   place?: string;
   odometerMi?: number;
   series?: { t?: number[]; power?: number[]; battery?: number[] };
@@ -118,6 +121,9 @@ export interface Split {
 }
 
 export interface Monthly {
+  /** Routes estimated between Supercharger stops, for months with gaps in the recording. */
+  estRouteCount?: number;
+  estRouteMi?: number;
   month: string;
   year: number;
   driveCount?: number;
@@ -136,7 +142,7 @@ export interface Monthly {
 export interface RouteBundle {
   month: string;
   year: number;
-  routes?: { id: string; p: string; mi?: number }[];
+  routes?: { id: string; p: string; mi?: number; est?: boolean }[];
 }
 
 export interface Place {
@@ -188,6 +194,8 @@ export interface Settings {
   defaultVin?: string;
   notifications: NotificationSettings;
   budgetUsd: number;
+  /** The gas car that savings and CO2 are measured against (docs/STATS.md). */
+  comparison: { mpg: number; gasPricePerGal: number; gridKgPerKwh: number; chargeLossPct: number };
 }
 
 export interface SentNotification {

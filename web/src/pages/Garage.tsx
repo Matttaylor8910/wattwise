@@ -1,6 +1,7 @@
 import { limit, orderBy } from 'firebase/firestore';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
+import GarageTeasers from '../components/GarageTeasers';
 import { Icon, type IconName } from '../components/icons';
 import { Empty, Sheet, Sk, Spinner, Tile, toast } from '../components/ui';
 import { api, errorMessage } from '../lib/firebase';
@@ -390,6 +391,7 @@ function LiveVehicle({ v }: { v: Vehicle }) {
         <Software v={v} />
       </div>
       <LastDrive drives={recent.items} loading={recent.loading} />
+      <GarageTeasers v={v} />
       <CostMeter />
     </>
   );
@@ -477,6 +479,7 @@ function SoldVehicle({ v }: { v: Vehicle }) {
           </>
         )}
       </div>
+      <GarageTeasers v={v} />
       <Link to="/map" className="btn block" style={{ marginTop: 'auto' }}>
         <Icon name="map" size={18} /> See everywhere {v.name} went
       </Link>

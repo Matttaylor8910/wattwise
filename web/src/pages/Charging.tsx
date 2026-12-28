@@ -156,6 +156,23 @@ export default function Charging() {
         </>
       )}
 
+      {vehicle && !loadingTop && total.chargeCount > 0 && (
+        <Link to={`/insights/charging?v=${encodeURIComponent(vehicle.vin)}${typeof year === 'number' ? `&y=${year}` : ''}`} className="card between">
+          <span style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+            <span className="ricon ac" aria-hidden="true">
+              <Icon name="insights" size={18} />
+            </span>
+            <span style={{ minWidth: 0 }}>
+              <span style={{ display: 'block', fontSize: 15, fontWeight: 500 }}>Charging habits</span>
+              <span className="sub trunc" style={{ display: 'block' }}>
+                Charging curve, battery levels, places and cost per kWh
+              </span>
+            </span>
+          </span>
+          <Icon name="right" color="var(--muted)" />
+        </Link>
+      )}
+
       {vehicle && (
         <div className="col">
           {paged.items.length > 0 && (

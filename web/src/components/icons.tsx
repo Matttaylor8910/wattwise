@@ -92,6 +92,49 @@ const PATHS: Record<string, ReactNode> = {
     </>
   ),
   download: <path d="M12 3v12M8 11l4 4 4-4M5 21h14" />,
+  insights: <path d="M5 20v-6M12 20V4M19 20v-9" />,
+  calendar: (
+    <>
+      <rect x="4" y="5" width="16" height="15" rx="2" />
+      <path d="M4 10h16M9 3v4M15 3v4" />
+    </>
+  ),
+  trophy: <path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 20h8" />,
+  flag: <path d="M6 21V4M6 5h11l-2 4 2 4H6" />,
+  moon: <path d="M20 14.5A8 8 0 0 1 9.500 4a8 8 0 1 0 10.500 10.500z" />,
+  globe: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M3 12h18M12 3c3 3.200 3 14.800 0 18M12 3c-3 3.200-3 14.800 0 18" />
+    </>
+  ),
+  clock: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </>
+  ),
+  coin: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M14.500 9.200c-.5-.8-1.400-1.200-2.500-1.200-1.500 0-2.500.8-2.500 2s1 1.700 2.500 2 2.500.8 2.500 2-1 2-2.500 2c-1.100 0-2-.4-2.500-1.200M12 6.500V8M12 16v1.500" />
+    </>
+  ),
+  pulse: <path d="M3 12h4l2.500-6 4 12 2.500-6h5" />,
+  gauge: (
+    <>
+      <path d="M4 17a8.500 8.500 0 1 1 16 0" />
+      <path d="m12 14 4-5" />
+    </>
+  ),
+  star: <path d="m12 4 2.400 5 5.600.700-4.100 3.800 1.100 5.500-5-2.800-5 2.800 1.100-5.500L4 9.700 9.600 9z" />,
+  up: <path d="M12 19V5M6 11l6-6 6 6" />,
+  car: (
+    <>
+      <path d="M5 16v-3l2-5h10l2 5v3M4 16h16v2H4z" />
+      <path d="M7.500 13h.01M16.500 13h.01" />
+    </>
+  ),
 };
 
 export type IconName = keyof typeof PATHS;

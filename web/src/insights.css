@@ -1,0 +1,502 @@
+/* Insights: loaded with the Insights routes, not with the shell. Tokens come from styles.css. */
+
+/* "How this is worked out" */
+.how {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  margin: -10px 0 -12px -2px;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  align-self: flex-start;
+  white-space: nowrap;
+}
+.how:hover {
+  color: var(--text);
+}
+.how span {
+  text-decoration: underline;
+  text-decoration-color: var(--bar);
+  text-underline-offset: 3px;
+}
+.howlist {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+/* Hub */
+.hub {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.hubcard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 132px;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  transition: background 0.15s;
+}
+.hubcard:hover,
+.hubcard:active {
+  background: var(--surface-2);
+}
+/* An odd card out fills the row. */
+.hub > :last-child:nth-child(odd) {
+  grid-column: span 2;
+  min-height: 0;
+}
+.hubcard.wide {
+  grid-column: span 2;
+  min-height: 0;
+}
+.hubcard .n {
+  font-size: 24px;
+  line-height: 1.05;
+  letter-spacing: -0.01em;
+}
+.hubcard .n small {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--muted);
+  letter-spacing: 0;
+}
+.hubcard .foot {
+  margin-top: auto;
+}
+
+/* Headline number */
+.big {
+  font: 600 56px/1 'Space Grotesk', system-ui, sans-serif;
+  letter-spacing: -0.03em;
+}
+.big small {
+  font-size: 24px;
+  color: var(--muted);
+  letter-spacing: 0;
+  font-weight: 600;
+}
+.tag {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.tag.amber {
+  color: var(--amber);
+  background: rgba(255, 180, 84, 0.12);
+}
+.tag.lime {
+  color: var(--lime);
+  background: rgba(200, 241, 53, 0.12);
+}
+.tag.blue {
+  color: var(--blue);
+  background: rgba(111, 177, 255, 0.12);
+}
+
+/* Chart furniture */
+.readout {
+  min-height: 18px;
+  text-align: right;
+  margin: -4px 0 8px;
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 10px;
+  font-size: 12px;
+}
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.legend i {
+  display: inline-block;
+  flex: none;
+}
+.legend .sw {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  margin-right: 0;
+}
+.legend .ln {
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+}
+.legend .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+}
+.legend .sw.thin,
+.cols > button.thin > span {
+  background: repeating-linear-gradient(135deg, var(--bar) 0 3px, transparent 3px 6px);
+  box-shadow: inset 0 0 0 1px var(--bar);
+}
+.legend .sw.none {
+  height: 2px;
+  border-radius: 1px;
+  background: repeating-linear-gradient(90deg, var(--bar) 0 3px, transparent 3px 6px);
+}
+
+/* Columns */
+.cols {
+  position: relative;
+  display: grid;
+  align-items: end;
+}
+.cols > button {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  min-width: 0;
+}
+.cols > button > span {
+  display: block;
+  width: 100%;
+  border-radius: 4px;
+  transition: height 0.35s ease, filter 0.15s;
+}
+.cols > button.none > span {
+  height: 2px !important;
+  border-radius: 1px;
+  background: repeating-linear-gradient(90deg, var(--bar) 0 3px, transparent 3px 6px);
+}
+.cols > button.on > span {
+  filter: brightness(1.25);
+  box-shadow: 0 0 0 1.5px var(--text);
+}
+.cols > button:focus-visible {
+  outline-offset: 0;
+}
+.cols > .over {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+.collabels {
+  margin-top: 10px;
+  font-size: 12px;
+}
+.collabels span {
+  white-space: nowrap;
+  overflow: visible;
+  display: flex;
+  justify-content: center;
+}
+.collabels span.on {
+  color: var(--text);
+}
+
+/* Horizontal bars */
+.hbar {
+  display: grid;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+.hbar .track {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--line);
+  overflow: hidden;
+}
+.hbar .track i {
+  display: block;
+  height: 8px;
+  border-radius: 4px;
+}
+
+/* Heat grids */
+.heat {
+  display: grid;
+  gap: 4px 6px;
+}
+.heat-rows,
+.heat-cells,
+.heat-cols {
+  display: grid;
+}
+.heat-rows span {
+  display: flex;
+  align-items: center;
+  font-size: 11px;
+}
+.heat-cells {
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.heat-cells i {
+  border-radius: 3px;
+  min-width: 0;
+}
+.heat-cells i.on {
+  box-shadow: 0 0 0 1.5px var(--text);
+}
+.heat-cols span {
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: visible;
+}
+.yearmonths {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px 14px;
+}
+@media (min-width: 500px) {
+  .yearmonths {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.mgrid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+}
+.mgrid > * {
+  aspect-ratio: 1;
+  border-radius: 3px;
+  min-width: 0;
+}
+.mgrid button {
+  position: relative;
+  padding: 0;
+  border: 0;
+}
+.mgrid button.on {
+  box-shadow: 0 0 0 1.5px var(--text);
+  z-index: 1;
+}
+.mgrid .future {
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+/* Bands */
+.bandbar {
+  position: relative;
+  border-radius: 4px;
+  background: var(--line);
+  overflow: hidden;
+  touch-action: pan-y;
+}
+.bandbar i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+/* Key and value lists inside cards */
+.kv {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+.kv:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.kv:last-child {
+  padding-bottom: 0;
+}
+.kv > :last-child {
+  text-align: right;
+  flex: none;
+  max-width: 60%;
+}
+
+/* Timeline of milestones */
+.tl {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding-left: 22px;
+}
+.tl::before {
+  content: '';
+  position: absolute;
+  left: 5px;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  background: var(--line);
+}
+.tl > * {
+  position: relative;
+  padding: 8px 0;
+}
+.tl > *::before {
+  content: '';
+  position: absolute;
+  left: -22px;
+  top: 14px;
+  width: 12px;
+  height: 12px;
+  border-radius: 6px;
+  background: var(--ground);
+  border: 2px solid var(--bar);
+}
+.tl > .hi::before {
+  border-color: var(--lime);
+  background: var(--lime);
+}
+.tl-year {
+  padding: 14px 0 4px !important;
+}
+.tl-year::before {
+  display: none;
+}
+
+/* Year in review */
+.story {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.story-hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: 20px;
+  padding: 22px 20px 20px;
+  background: radial-gradient(120% 90% at 100% 0%, rgba(200, 241, 53, 0.16), transparent 60%), var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.story-hero .yr {
+  font: 600 15px 'Space Grotesk', system-ui, sans-serif;
+  letter-spacing: 0.3em;
+  color: var(--lime);
+}
+.story-hero .huge {
+  font: 600 76px/0.95 'Space Grotesk', system-ui, sans-serif;
+  letter-spacing: -0.04em;
+}
+.story-hero .huge small {
+  font-size: 26px;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+.story-card {
+  border-radius: 20px;
+  padding: 20px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.story-card.blue {
+  background: radial-gradient(120% 90% at 0% 0%, rgba(111, 177, 255, 0.13), transparent 60%), var(--surface);
+}
+.story-card.lime {
+  background: radial-gradient(120% 90% at 100% 100%, rgba(200, 241, 53, 0.1), transparent 60%), var(--surface);
+}
+.story-card .lead {
+  font: 600 22px/1.2 'Space Grotesk', system-ui, sans-serif;
+  letter-spacing: -0.01em;
+}
+.story-card .lead b {
+  font-weight: 600;
+  color: var(--lime);
+}
+.story-card.blue .lead b {
+  color: var(--blue);
+}
+.story-num {
+  font: 600 34px/1 'Space Grotesk', system-ui, sans-serif;
+  letter-spacing: -0.02em;
+}
+.story-num small {
+  font-size: 15px;
+  color: var(--muted);
+  letter-spacing: 0;
+}
+.grid3 .story-num {
+  font-size: 27px;
+}
+.grid3 .story-num small {
+  font-size: 13px;
+}
+a.story-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  color: var(--text);
+}
+
+/* Regions tile map */
+.tilemap {
+  display: grid;
+  gap: 3px;
+}
+.tilemap span {
+  aspect-ratio: 1;
+  border-radius: 4px;
+  display: grid;
+  place-items: center;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  background: var(--surface-2);
+  color: var(--bar);
+  min-width: 0;
+}
+.tilemap span.on {
+  background: var(--lime);
+  color: var(--ground);
+}
+.tilemap span.gap {
+  background: none;
+}
+
+@media (max-width: 374px) {
+  .big {
+    font-size: 48px;
+  }
+  .story-hero .huge {
+    font-size: 64px;
+  }
+}

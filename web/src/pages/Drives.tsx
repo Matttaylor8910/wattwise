@@ -1,11 +1,13 @@
+import { orderBy, where, Timestamp } from 'firebase/firestore';
 import { useMemo } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { Bars } from '../components/charts';
+import { Icon, type IconName } from '../components/icons';
 import { Empty, FilterButton, ListSkeleton, Sk, Stat, useYear } from '../components/ui';
 import { int, placeLine } from '../lib/format';
-import { useInView, useMonthly, usePaged } from '../lib/hooks';
+import { useCollection, useInView, useMonthly, usePaged } from '../lib/hooks';
 import { gapNote, inYear, slots, sum } from '../lib/stats';
-import { clock, dayFull, dayKey, dayLabel, duration, monthKey } from '../lib/time';
+import { addDays, clock, dayFull, dayKey, dayLabel, dayStart, duration, monthKey } from '../lib/time';
 import type { Drive } from '../lib/types';
 import { useData } from '../state/data';
 
@@ -19,7 +21,17 @@ export default function Drives() {
   const vin = vehicle?.vin;
   const { months, years, loading: monthsLoading } = useMonthly(vin);
   const year = useYear(years, monthsLoading);
-  const paged = usePaged<Drive>(vin, 'drives', year, tz);
+  // `?day=YYYY-MM-DD` narrows the list to one day (from the Insights calendar and records).
+  const [params, setParams] = useSearchParams();
+  const dayParam = params.get('day');
+  const day = dayParam && /^\d{4}-\d{2}-\d{2}$/.test(dayParam) ? dayParam : null;
+  const dayQuery = useMemo(
+    () => (day ? [where('startAt', '>=', Timestamp.fromDate(dayStart(day, tz))), where('startAt', '<', Timestamp.fromDate(dayStart(addDays(day, 1), tz))), orderBy('startAt', 'desc')] : []),
+    [day, tz],
+  );
+  const oneDay = useCollection<Drive>(day && vin ? `vehicles/${vin}/drives` : null, dayQuery, `day|${day}|${tz}`);
+  const all = usePaged<Drive>(vin, 'drives', day ? null : year, tz);
+  const paged = day ? { items: oneDay.items, loading: oneDay.loading, more: false, error: oneDay.error, loadMore: () => undefined } : all;
   const sentinel = useInView(paged.loadMore, paged.more && !paged.loading);
   const now = new Date();
   const thisMonth = monthKey(now, tz);
@@ -65,6 +77,36 @@ export default function Drives() {
         </>
       ) : !vehicle ? (
         <Empty title="No cars yet">Connect Tesla in Settings, or wait for the import to finish.</Empty>
+      ) : day ? (
+        <div className="card between" style={{ gap: 12 }}>
+          <div style={{ minWidth: 0 }}>
+            <div className="k">One day</div>
+            <div className="n" style={{ fontSize: 20, marginTop: 4 }}>
+              {dayFull(day, true)}
+            </div>
+            <div className="sub">
+              {paged.loading
+                ? 'Loading'
+                : paged.items.length
+                  ? `${paged.items.length} ${paged.items.length === 1 ? 'drive' : 'drives'}, ${fmt.dist1(paged.items.reduce((a, d) => a + (d.distanceMi ?? 0), 0))} ${fmt.dU}`
+                  : 'Nothing recorded'}
+            </div>
+          </div>
+          <button
+            className="btn small"
+            onClick={() =>
+              setParams(
+                (p) => {
+                  p.delete('day');
+                  return p;
+                },
+                { replace: true },
+              )
+            }
+          >
+            All drives
+          </button>
+        </div>
       ) : (
         <>
           <div className="grid3">
@@ -110,7 +152,7 @@ export default function Drives() {
           })}
           {paged.loading && <ListSkeleton rows={groups.length ? 3 : 6} />}
           {!paged.loading && !paged.error && !groups.length && !loadingTop && (
-            <Empty title="No drives here">{year === 'all' || year === null ? `Nothing has been recorded for ${vehicle.name} yet.` : `${vehicle.name} has no drives recorded in ${year}.`}</Empty>
+            <Empty title="No drives here">{day ? `${vehicle.name} has no drives recorded on ${dayFull(day, true)}.` : year === 'all' || year === null ? `Nothing has been recorded for ${vehicle.name} yet.` : `${vehicle.name} has no drives recorded in ${year}.`}</Empty>
           )}
           {paged.error && (
             <Empty
@@ -135,19 +177,35 @@ export default function Drives() {
   );
 }
 
+/** Icon and tint for a drive's efficiency: lime at or above rated, amber when well under, quiet in between. */
+function band(pct: number | undefined): { icon: IconName; cls: string } {
+  if (pct === undefined) return { icon: 'drives', cls: '' };
+  if (pct >= 100) return { icon: 'leaf', cls: ' lime' };
+  if (pct < 70) return { icon: 'gauge', cls: ' amber' };
+  return { icon: 'drives', cls: ' plain' };
+}
+
 function DriveRow({ d, vin }: { d: Drive; vin: string }) {
   const { fmt, tz } = useData();
   const place = placeLine(d.startPlace, d.endPlace);
   const bits = [duration(d.durationS)];
   if (d.efficiencyPct !== undefined) bits.push(`${Math.round(d.efficiencyPct)}% efficiency`);
+  const b = band(d.efficiencyPct);
+  const from = d.startBattery !== undefined ? Math.max(0, Math.min(100, d.startBattery)) : undefined;
+  const to = d.endBattery !== undefined ? Math.max(0, Math.min(100, d.endBattery)) : undefined;
   return (
     <Link className="row" to={`/drives/${vin}/${d.id}`}>
-      <span style={{ minWidth: 0 }}>
+      <span className={`ricon${b.cls}`} aria-hidden="true">
+        <Icon name={b.icon} size={18} />
+      </span>
+      <span style={{ minWidth: 0, flex: 1 }}>
         <span className="t trunc">
           {clock(d.startAt.toDate(), tz)}
           {place && <span className="muted" style={{ fontWeight: 400 }}>{`  ${place}`}</span>}
         </span>
-        <span className="sub">{bits.filter(Boolean).join(', ')}</span>
+        <span className="sub trunc" style={{ display: 'block' }}>
+          {bits.filter(Boolean).join(', ')}
+        </span>
       </span>
       <span style={{ textAlign: 'right', flex: 'none' }}>
         {(d.distanceMi ?? 0) > 0 ? (
@@ -157,9 +215,12 @@ function DriveRow({ d, vin }: { d: Drive; vin: string }) {
             {fmt.trip(d.distanceMi ?? 0)}
           </span>
         )}
-        {d.startBattery !== undefined && d.endBattery !== undefined && (
-          <span className="sub">
-            {Math.round(d.startBattery)} to {Math.round(d.endBattery)}%
+        {from !== undefined && to !== undefined && (
+          <span className="sub soc">
+            <span className="socbar" aria-hidden="true">
+              <i style={{ left: `${Math.min(from, to)}%`, width: `${Math.max(3, Math.abs(to - from))}%`, background: b.cls === ' amber' ? 'var(--amber)' : 'var(--lime)' }} />
+            </span>
+            {Math.round(from)} to {Math.round(to)}%
           </span>
         )}
       </span>

@@ -21,6 +21,7 @@ export const DEFAULT_SETTINGS: Settings = {
     quietHours: { enabled: false, startHour: 22, endHour: 7 },
   },
   budgetUsd: 4,
+  comparison: { mpg: 27.2, gasPricePerGal: 3.32, gridKgPerKwh: 0.348, chargeLossPct: 10 },
 };
 
 export const DEFAULT_CONFIG: AppConfig = { timezone: 'America/Boise', currency: 'USD' };

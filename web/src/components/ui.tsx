@@ -1,5 +1,5 @@
 import { Component, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ErrorInfo, type ReactNode } from 'react';
-import { NavLink } from 'react-router';
+import { NavLink, useLocation } from 'react-router';
 import { useMonthly } from '../lib/hooks';
 import { useData, vehicleLabel, type YearChoice } from '../state/data';
 import { Icon, type IconName } from './icons';
@@ -11,14 +11,17 @@ const TABS: { to: string; label: string; icon: IconName }[] = [
   { to: '/drives', label: 'Drives', icon: 'drives' },
   { to: '/map', label: 'Map', icon: 'map' },
   { to: '/charging', label: 'Charging', icon: 'bolt' },
-  { to: '/battery', label: 'Battery', icon: 'battery' },
+  { to: '/insights', label: 'Insights', icon: 'insights' },
 ];
 
 export function TabBar() {
+  // Battery health lives under Insights but keeps its old address.
+  const { pathname } = useLocation();
+  const inInsights = pathname === '/battery';
   return (
     <nav className="tabbar" aria-label="Main">
       {TABS.map((t) => (
-        <NavLink key={t.to} to={t.to} end={t.to === '/'} className={({ isActive }) => (isActive ? 'tab active' : 'tab')}>
+        <NavLink key={t.to} to={t.to} end={t.to === '/'} className={({ isActive }) => (isActive || (inInsights && t.to === '/insights') ? 'tab active' : 'tab')}>
           <Icon name={t.icon} size={22} />
           {t.label}
         </NavLink>

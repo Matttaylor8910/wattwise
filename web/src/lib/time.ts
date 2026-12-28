@@ -46,7 +46,7 @@ export function monthLabel(key: string | undefined, withYear = true): string {
   return withYear ? `${monthName(m)} ${y}` : monthName(m);
 }
 
-function addDays(key: string, n: number): string {
+export function addDays(key: string, n: number): string {
   const [y, m, d] = key.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
 }
@@ -107,6 +107,26 @@ export function yearStart(year: number, tz: string): Date {
   const get = (t: string) => Number(p.find((x) => x.type === t)?.value ?? 0);
   const asUtc = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'));
   return new Date(guess - (asUtc - guess));
+}
+
+/** The instant a calendar day (`YYYY-MM-DD`) starts in a timezone. */
+export function dayStart(day: string, tz: string): Date {
+  const [y, m, d] = day.split('-').map(Number);
+  const guess = Date.UTC(y, m - 1, d);
+  const p = fmt(tz, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(guess));
+  const get = (t: string) => Number(p.find((x) => x.type === t)?.value ?? 0);
+  const asUtc = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'));
+  return new Date(guess - (asUtc - guess));
+}
+
+/** Monday first, matching the stats documents (weekday 0 = Monday). */
+export const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+/** "Dec 27" or "Dec 27, 2024" from a day key, independent of timezone. */
+export function dayShort(key: string | undefined, withYear = false): string {
+  if (!key || !/^\d{4}-\d{2}-\d{2}/.test(key)) return '';
+  const [y, m, d] = key.split('-').map(Number);
+  return new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', ...(withYear ? { year: 'numeric' } : {}) }).format(new Date(Date.UTC(y, m - 1, d)));
 }
 
 export const hourLabel = (h: number): string => `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? 'AM' : 'PM'}`;
