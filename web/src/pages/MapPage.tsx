@@ -21,7 +21,7 @@ export default function MapPage() {
   /** 'all' or a VIN. Opens on every active vehicle; a sold one joins when "All" is chosen. */
   const [who, setWho] = useState<string>('all');
   const [year, setYear] = useState<number | 'all'>('all');
-  const [view, setView] = useState<View>('usual');
+  const view: View = 'everywhere';
   const [loaded, setLoaded] = useState<{ plan: YearPlan; routes: MapRoute[] }[]>([]);
   const [progress, setProgress] = useState<{ done: number; total: number; failed: boolean }>({ done: 0, total: 0, failed: false });
   const [picked, setPicked] = useState<MapRoute | null>(null);
@@ -277,30 +277,6 @@ export default function MapPage() {
 
       <div className="floating" style={{ bottom: 12 }}>
         <div className="col" style={{ gap: 10 }}>
-          {!nothing && visibleRoutes.length > 0 && (
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', pointerEvents: 'none' }}>
-              <div className="seg glass" role="group" aria-label="View" style={{ pointerEvents: 'auto', borderRadius: 14 }}>
-                {(
-                  [
-                    ['usual', 'Usual area'],
-                    ['everywhere', 'Everywhere'],
-                  ] as const
-                ).map(([v, label]) => (
-                  <button
-                    key={v}
-                    aria-pressed={view === v}
-                    onClick={() => {
-                      setView(v);
-                      frame(v, true);
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
           {picked ? (
             <div className="glass between" style={{ padding: 14 }} role="status">
               <div style={{ minWidth: 0 }}>

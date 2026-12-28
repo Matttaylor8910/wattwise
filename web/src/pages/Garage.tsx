@@ -49,7 +49,7 @@ function statusOf(v: Vehicle): { label: string; color: string } {
 function StatusLine({ v }: { v: Vehicle }) {
   const s = statusOf(v);
   return (
-    <div className="between">
+    <div className="between clear-rail">
       <div className="k trunc">{modelLine(v)}</div>
       <div className="k" style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 'none' }}>
         <span style={{ width: 8, height: 8, borderRadius: 4, background: s.color }} />

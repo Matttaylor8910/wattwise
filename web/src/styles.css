@@ -965,3 +965,11 @@ dialog.sheet .inner {
 .grid2 > :last-child:nth-child(odd) {
   grid-column: span 2;
 }
+
+/* A system status rail down the right edge (iPhone Duo reports it as the right safe-area inset)
+   covers the top corner. Only what sits at the top of a page keeps clear of it: the heading row
+   and its controls. Everything below keeps the full width. */
+.page > :first-child,
+.clear-rail {
+  padding-right: env(safe-area-inset-right, 0px);
+}
