@@ -11,7 +11,7 @@ node_modules/
 .DS_Store
 keys/
 dist/
-lib/
+/functions/lib/
 *.pem
 !web/public/.well-known/appspecific/com.tesla.3p.public-key.pem
 design/
