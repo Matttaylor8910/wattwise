@@ -50,7 +50,7 @@ function modelLine(v: Vehicle): string {
 /** A fast (DC) charge: the charger says so, or the power is beyond anything AC delivers. DC is lime, AC blue. */
 const isFast = (v: Vehicle): boolean => {
   const l = v.live;
-  return l?.chargingState === 'Charging' && ((!!l.fastChargerType && !/invalid|^$/i.test(l.fastChargerType)) || (l.chargerPowerKw ?? 0) > 25);
+  return l?.chargingState === 'Charging' && (/^(tesla|ccs|combo|chademo|gb_dc|supercharger)/i.test(l.fastChargerType ?? '') || (l.chargerPowerKw ?? 0) > 25);
 };
 
 function statusOf(v: Vehicle): { label: string; color: string } {
@@ -203,14 +203,10 @@ function Hero({ v, lastSeen }: { v: Vehicle; lastSeen: { pct: number; at: Date }
   return (
     <div className="hero-stage depth">
       <StatusLine v={v} />
-      {/* The pack drawn along the car's floor is the battery bar: level, and a tick at the charge limit. */}
       <CarArt
         {...car}
         mode={mode}
         dc={fast}
-        battery={pct}
-        limit={limitPct}
-        batteryColor={hasLive ? barColor : '#3A3F46'}
         label={`${v.name}. ${pct !== null ? `Battery ${pct} percent${limitPct ? `, charge limit ${limitPct} percent` : ''}` : 'Battery level unknown'}`}
       />
       <div className="between baseline clear-rail">
@@ -227,6 +223,10 @@ function Hero({ v, lastSeen }: { v: Vehicle; lastSeen: { pct: number; at: Date }
             <div className="sub">rated range</div>
           </div>
         )}
+      </div>
+      <div className="battbar" aria-hidden="true" style={{ margin: '14px 0 12px' }}>
+        <div className="fill" style={{ width: `${pct ?? 0}%`, background: hasLive ? barColor : '#3A3F46' }} />
+        {limitPct !== undefined && <div className="tick" style={{ left: `calc(${limitPct}% - 1px)` }} />}
       </div>
       <div className="between sub">
         <span style={{ color: noteColor }}>{note}</span>
