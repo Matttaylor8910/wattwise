@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { Bars } from '../components/charts';
+import { Icon } from '../components/icons';
 import { Empty, FilterButton, ListSkeleton, Sk, Switch, useYear } from '../components/ui';
 import { int, money, moneyRound, one } from '../lib/format';
 import { useInView, useMonthly, usePaged } from '../lib/hooks';
 import { gapNote, inYear, slots, sum } from '../lib/stats';
-import { dateShort, duration, monthKey } from '../lib/time';
+import { clock, dayKey, dayLabel, duration, monthKey } from '../lib/time';
 import type { Charge } from '../lib/types';
 import { useData } from '../state/data';
 
@@ -168,28 +169,52 @@ export default function Charging() {
               )}
             </div>
           )}
-          {shown.map((c) => (
-            <Link className="row" key={c.id} to={`/charging/${vehicle.vin}/${c.id}`}>
-              <span style={{ minWidth: 0 }}>
-                <span className="t trunc">
-                  {dateShort(c.startAt.toDate(), tz, now)}
-                  {c.place && <span className="muted" style={{ fontWeight: 400 }}>{`  ${c.place}`}</span>}
-                </span>
-                <span className="sub">
-                  {typeLabel(c)}, {one(c.energyAddedKwh)} kWh{c.durationS ? ` in ${duration(c.durationS)}` : ''}
-                </span>
-              </span>
-              <span style={{ textAlign: 'right', flex: 'none' }}>
-                {/* No recorded cost is not the same as free: show the energy instead of $0. */}
-                <span className="n v">{c.cost !== undefined && c.cost > 0 ? money(c.cost) : `${one(c.energyAddedKwh)} kWh`}</span>
-                {c.startBattery !== undefined && c.endBattery !== undefined && (
-                  <span className="sub">
-                    {Math.round(c.startBattery)} to {Math.round(c.endBattery)}%
-                  </span>
+          {shown.map((c, i) => {
+            const at = c.startAt.toDate();
+            const day = dayKey(at, tz);
+            const newDay = i === 0 || dayKey(shown[i - 1].startAt.toDate(), tz) !== day;
+            const dc = c.type === 'dc';
+            const tone = dc ? 'var(--lime)' : 'var(--blue)';
+            const from = c.startBattery !== undefined ? Math.max(0, Math.min(100, c.startBattery)) : undefined;
+            const to = c.endBattery !== undefined ? Math.max(0, Math.min(100, c.endBattery)) : undefined;
+            // Peak power when the car reported it, otherwise the session average.
+            const avgKw = c.durationS && c.durationS > 0 && c.energyAddedKwh ? c.energyAddedKwh / (c.durationS / 3600) : undefined;
+            const power = c.maxPowerKw && c.maxPowerKw > 0 ? `peak ${int(c.maxPowerKw)} kW` : avgKw && avgKw >= 1 ? `${int(avgKw)} kW average` : null;
+            const hasCost = c.cost !== undefined && c.cost > 0;
+            return (
+              <Fragment key={c.id}>
+                {newDay && (
+                  <h3 className="daysep k">{dayLabel(day, tz, now)}</h3>
                 )}
-              </span>
-            </Link>
-          ))}
+                <Link className="row" to={`/charging/${vehicle.vin}/${c.id}`}>
+                  <span className={dc ? 'chip dc' : 'chip ac'} aria-hidden="true">
+                    <Icon name={dc ? 'bolt' : 'plug'} size={18} />
+                  </span>
+                  <span style={{ minWidth: 0, flex: 1 }}>
+                    <span className="t trunc">
+                      {clock(at, tz)}
+                      {c.place && <span className="muted" style={{ fontWeight: 400 }}>{`  ${c.place}`}</span>}
+                    </span>
+                    <span className="sub trunc" style={{ display: 'block' }}>
+                      {[typeLabel(c), c.durationS ? duration(c.durationS) : null, power, hasCost ? `${one(c.energyAddedKwh)} kWh` : null].filter(Boolean).join(', ')}
+                    </span>
+                  </span>
+                  <span style={{ textAlign: 'right', flex: 'none' }}>
+                    {/* No recorded cost is not the same as free: show the energy instead of $0. */}
+                    <span className="n v">{hasCost ? money(c.cost) : `${one(c.energyAddedKwh)} kWh`}</span>
+                    {from !== undefined && to !== undefined && (
+                      <span className="sub soc">
+                        <span className="socbar" aria-hidden="true">
+                          <i style={{ left: `${Math.min(Math.min(from, to), 92)}%`, width: `${Math.max(8, Math.abs(to - from))}%`, background: tone }} />
+                        </span>
+                        {Math.round(from)} to {Math.round(to)}%
+                      </span>
+                    )}
+                  </span>
+                </Link>
+              </Fragment>
+            );
+          })}
           {paged.loading && <ListSkeleton rows={shown.length ? 3 : 6} />}
           {!paged.loading && !paged.more && hiddenCount > 0 && !topUps && (
             <p className="sub" style={{ padding: '14px 0 0', borderTop: '1px solid var(--line)' }}>

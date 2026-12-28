@@ -973,3 +973,51 @@ dialog.sheet .inner {
 .clear-rail {
   padding-right: env(safe-area-inset-right, 0px);
 }
+
+/* List rows: a tinted icon chip for the kind of thing, and a small from-to battery bar. */
+.chip {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+  color: var(--muted);
+}
+.chip.dc {
+  background: rgba(200, 241, 53, 0.12);
+  color: var(--lime);
+}
+.chip.ac {
+  background: rgba(111, 177, 255, 0.12);
+  color: var(--blue);
+}
+.soc {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.socbar {
+  position: relative;
+  width: 44px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+.socbar i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 2px;
+}
+.daysep {
+  margin: 0;
+  padding: 18px 0 8px;
+  border-top: 1px solid var(--line);
+}
+.daysep + .row {
+  border-top: 0;
+}
