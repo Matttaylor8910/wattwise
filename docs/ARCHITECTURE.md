@@ -145,7 +145,8 @@ Imported drive ids are `ts_<teslascope id>`. Live ids are `<startAt epoch second
   startBattery: number, endBattery: number, startRangeMi?: number, endRangeMi?: number,
   energyAddedKwh: number, chargeLimitSoc?: number,
   type: 'ac' | 'dc', fastChargerType?: string, maxPowerKw?: number,
-  cost?: number, currency?: string, costSource?: 'teslascope' | 'rate' | 'manual',
+  cost?: number, currency?: string, costSource?: 'teslascope' | 'rate' | 'manual' | 'tesla',  // 'tesla' = billed total from Tesla's charging history
+  teslaSessionId?: string, billedKwh?: number,          // set with costSource 'tesla'
   lat?: number, lng?: number, place?: string, odometerMi?: number,
   series?: { t: number[], power: number[], battery: number[] },   // at most 240 points
   source: 'teslascope' | 'live', sourceId?: string
