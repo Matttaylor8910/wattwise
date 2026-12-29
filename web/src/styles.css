@@ -1803,6 +1803,38 @@ button.act.tap.fast:hover {
   color: var(--lime);
 }
 
+.tripslink {
+  display: block;
+  padding: 0;
+  overflow: hidden;
+  color: var(--text);
+}
+.tripslink .daymap {
+  height: 96px;
+  margin: 0;
+  border-radius: 0;
+}
+
+/* Trips list: a card per trip, its route on top */
+.tripgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+}
+.tripgrid > .daysep {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.tripcard {
+  display: block;
+  color: var(--text);
+  min-width: 0;
+}
+.tripcard .daymap {
+  height: 120px;
+  margin-bottom: 0;
+}
+
 /* One day's routes above its drives */
 .daymap {
   background: var(--surface);

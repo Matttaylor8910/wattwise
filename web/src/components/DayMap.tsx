@@ -3,6 +3,37 @@ import { decodePolyline } from '../lib/polyline';
 
 const DayMapLive = lazy(() => import('./DayMapLive'));
 
+/** Browsers allow only so many WebGL maps on a page. Cards beyond this keep their sketch until one frees up. */
+const MAX_LIVE = 6;
+let liveCount = 0;
+const waiting = new Set<() => void>();
+
+function useLiveSlot(want: boolean): boolean {
+  const [has, setHas] = useState(false);
+  useEffect(() => {
+    if (!want) return;
+    let held = false;
+    const take = () => {
+      if (held || liveCount >= MAX_LIVE) return;
+      held = true;
+      liveCount++;
+      waiting.delete(take);
+      setHas(true);
+    };
+    waiting.add(take);
+    take();
+    return () => {
+      waiting.delete(take);
+      if (held) {
+        liveCount--;
+        setHas(false);
+        [...waiting][0]?.();
+      }
+    };
+  }, [want]);
+  return has;
+}
+
 const W = 600;
 const H = 200;
 const PAD = 22;
@@ -53,6 +84,8 @@ export default function DayMap({ polylines, label }: { polylines: string[]; labe
     return () => io.disconnect();
   }, [sk]);
 
+  const live = useLiveSlot(near && !!sk);
+
   if (!sk) return null;
   return (
     <div ref={host} className="card mapbox daymap" role="img" aria-label={label}>
@@ -63,7 +96,7 @@ export default function DayMap({ polylines, label }: { polylines: string[]; labe
         <circle cx={sk.start[0]} cy={sk.start[1]} r={5} fill="#0C0D0F" stroke="#F3F1EA" strokeWidth={2} />
         <circle cx={sk.end[0]} cy={sk.end[1]} r={5} fill="#F3F1EA" stroke="#F3F1EA" strokeWidth={2} />
       </svg>
-      {near && (
+      {live && (
         <Suspense fallback={null}>
           <DayMapLive lines={lines} />
         </Suspense>

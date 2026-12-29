@@ -266,6 +266,8 @@ export interface Trip {
   /** First and last charge between those times, top-ups included; absent when there was none. */
   firstChargeId?: string;
   lastChargeId?: string;
+  /** The whole trip as one encoded polyline (precision 5), simplified hard: enough for a small map, at most about 120 points. */
+  path?: string;
 }
 
 export interface TripsDoc {

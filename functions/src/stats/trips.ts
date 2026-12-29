@@ -9,6 +9,7 @@
  */
 import type { Place } from '../types';
 import { haversineM, type LatLng } from '../util/geo';
+import { encodePolyline, simplify } from '../util/polyline';
 import { localTimeToMs } from '../util/time';
 import { round } from '../util/units';
 import { clusterPoints } from './cluster';
@@ -155,6 +156,17 @@ export function tripTitle(regions: readonly string[], days: number, homeRegion?:
   return `${joinNames((beyond.length > 0 ? beyond : regions).map(name))}, ${length}`;
 }
 
+/** One line through every drive of a trip, simplified until it is small enough to keep on the trip itself. */
+export function tripPath(leg: readonly PDrive[], maxPoints = 120): string | undefined {
+  const pts: LatLng[] = [];
+  for (const p of leg) for (let i = 0; i + 1 < p.path.length; i += 2) pts.push({ lat: p.path[i]!, lng: p.path[i + 1]! });
+  if (pts.length < 2) return undefined;
+  let out = pts;
+  for (let tol = 150; out.length > maxPoints && tol <= 40000; tol *= 2) out = simplify(pts, tol);
+  if (out.length > maxPoints) return undefined;
+  return encodePolyline(out);
+}
+
 function maxDistanceMi(path: Float64Array, from: LatLng): number {
   let best = 0;
   for (let i = 0; i < path.length; i += 2) {
@@ -240,6 +252,8 @@ export function buildTrips(
       trip.firstChargeId = on[0]!.id;
       trip.lastChargeId = on[on.length - 1]!.id;
     }
+    const path = tripPath(leg);
+    if (path) trip.path = path;
     if (withCost.length > 0) trip.cost = round(sum(withCost, (c) => c.cost!), 2);
     // Only when the drives that can be measured make up most of the trip.
     const countedMi = sum(counted, (p) => p.d.distanceMi);

@@ -5,6 +5,7 @@ import CarArt, { type CarMode } from '../components/CarArt';
 import CarThumb from '../components/CarThumb';
 import type { ControlGroup } from '../components/Controls';
 import GarageTeasers from '../components/GarageTeasers';
+import TripsLink from '../components/TripsLink';
 import { Icon, type IconName } from '../components/icons';
 import { Empty, Sheet, Sk, Spinner, Tile, toast } from '../components/ui';
 import { canCommand } from '../lib/commands';
@@ -465,6 +466,7 @@ function LiveVehicle({ v }: { v: Vehicle }) {
         <Software v={v} />
       </div>
       <LastDrive drives={recent.items} loading={recent.loading} />
+      <TripsLink v={v} />
       <GarageTeasers v={v} />
       {spot && (
         <section className="card mapbox g-map" aria-label={`Where ${v.name} is`}>
@@ -582,6 +584,7 @@ function SoldVehicle({ v }: { v: Vehicle }) {
           </>
         )}
       </div>
+      <TripsLink v={v} />
       <GarageTeasers v={v} />
       <Link to="/map" className="btn block g-mapbtn" style={{ marginTop: 'auto' }}>
         <Icon name="map" size={18} /> {bare ? `See ${v.name}'s estimated routes` : `See everywhere ${v.name} went`}

@@ -1,5 +1,6 @@
 import { Fragment, useMemo } from 'react';
 import { Link } from 'react-router';
+import DayMap from '../../components/DayMap';
 import { Headline, How, InsightPage, RowIcon, type Ctx } from '../../components/insights';
 import { Empty, ListSkeleton } from '../../components/ui';
 import { int } from '../../lib/format';
@@ -53,7 +54,7 @@ function Body({ c }: { c: Ctx }) {
         label={`${int(totalDays)} ${totalDays === 1 ? 'day' : 'days'} away${share !== null ? `, ${share}% of all ${fmt.km ? 'kilometers' : 'miles'}` : ''}`}
         right={{ value: `${fmt.dist(totalMi)} ${fmt.dU}`, label: 'on the road' }}
       />
-      <div className="col rows2">
+      <div className="tripgrid">
         {trips.map((t, i) => {
           const yr = t.startDay!.slice(0, 4);
           const newYear = i === 0 || trips[i - 1].startDay!.slice(0, 4) !== yr;
@@ -67,7 +68,9 @@ function Body({ c }: { c: Ctx }) {
                   {yr}
                 </h2>
               )}
-              <Link className="row" to={link(`/insights/trips/${encodeURIComponent(t.id!)}`)}>
+              <Link className="tripcard" to={link(`/insights/trips/${encodeURIComponent(t.id!)}`)}>
+                {t.path && <DayMap polylines={[t.path]} label={`Route of the trip, ${tripDates(t)}`} />}
+                <span className="row" style={{ borderTop: 0 }}>
                 <RowIcon icon="drives" tone={top ? 'lime' : 'plain'} />
                 <span style={{ minWidth: 0, flex: 1 }}>
                   <span className="t trunc">{names[t.id!] || tripTitle(t).replace(/,\s*\d+\s+days?$/i, '')}</span>
@@ -85,6 +88,7 @@ function Body({ c }: { c: Ctx }) {
                     </span>
                     {t.days ? `${int(t.days)} ${t.days === 1 ? 'day' : 'days'}` : ''}
                   </span>
+                </span>
                 </span>
               </Link>
             </Fragment>

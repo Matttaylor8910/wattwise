@@ -218,6 +218,8 @@ export interface Trip {
   title?: string;
   firstDriveId?: string;
   lastDriveId?: string;
+  /** The whole trip as one simplified encoded polyline, for a small map. */
+  path?: string;
 }
 export interface TripsDoc {
   computedAt?: Timestamp;

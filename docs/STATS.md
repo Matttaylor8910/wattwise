@@ -148,7 +148,9 @@ from home, until it came back. Home is the place flagged `isHome`, else the most
 parking spot; because a household moves, home is worked out over time (the spot where the car
 spent most nights in the surrounding weeks), and a trip that ends at a new home is titled
 "Idaho to Washington, 2 days". A trip still under way at the end of the data is included.
-`{ computedAt, trips: { id: string, startDay: string, endDay: string, days: number, distanceMi: number, driveCount: number, driveDurationS: number, chargeCount: number, kwh: number, cost?: number, chargeDurationS: number, effPct?: number, farthestMi: number, regions: string[], title: string, startAt: Timestamp, endAt: Timestamp, firstDriveId: string, lastDriveId: string, firstChargeId?: string, lastChargeId?: string }[] }`
+`{ computedAt, trips: { id: string, startDay: string, endDay: string, days: number, distanceMi: number, driveCount: number, driveDurationS: number, chargeCount: number, kwh: number, cost?: number, chargeDurationS: number, effPct?: number, farthestMi: number, regions: string[], title: string, startAt: Timestamp, endAt: Timestamp, firstDriveId: string, lastDriveId: string, firstChargeId?: string, lastChargeId?: string, path?: string }[] }`
+
+`path` is the whole trip as one encoded polyline (precision 5), simplified to at most about 120 points, for the small maps in the Trips list.
 Newest first, at most 200. `id` is the first drive's start in epoch seconds. `regions` holds region
 codes (as in `visited.regions`) in the order entered. `title` is generated from regions, e.g.
 "Oregon and Washington, 4 days". `chargeCount` and `chargeDurationS` leave out top-ups; `kwh` and
