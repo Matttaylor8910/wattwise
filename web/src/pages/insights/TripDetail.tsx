@@ -3,7 +3,7 @@ import { Fragment, Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
 import { Icon } from '../../components/icons';
 import { How, InsightPage, RowIcon, SocBar, type Ctx } from '../../components/insights';
-import { Empty, ListSkeleton, Sk, Stat, Tile } from '../../components/ui';
+import { Empty, ListSkeleton, Sheet, Sk, Stat, Tile } from '../../components/ui';
 import { db } from '../../lib/firebase';
 import { int, money, one, placeLine } from '../../lib/format';
 import { useDoc } from '../../lib/hooks';
@@ -11,6 +11,7 @@ import { arr, regionName, type Trip, type TripsDoc } from '../../lib/statsTypes'
 import { addDays, clock, dayFull, dayKey, dayStart, duration } from '../../lib/time';
 import type { Charge, Drive } from '../../lib/types';
 import { useData } from '../../state/data';
+import { TRIP_NAME_MAX, renameTrip, useTripNames } from '../../lib/tripNames';
 import { tripDates, tripTitle } from './Trips';
 
 const TripMap = lazy(() => import('../../components/TripMap'));
@@ -101,9 +102,12 @@ function Body({ c, trip, loading, error }: { c: Ctx; trip: Trip | undefined; loa
 
   return (
     <>
-      <div className="sub clear-rail" style={{ marginTop: -8 }}>
-        {tripDates(trip, true)}
-        {arr(trip.regions).length > 0 ? `, through ${arr(trip.regions).map((code) => regionName(code, c.stats, c.life)).join(', ').replace(/, ([^,]*)$/, ' and $1')}` : ''}
+      <div className="between clear-rail" style={{ marginTop: -8, gap: 12, alignItems: 'flex-start' }}>
+        <div className="sub" style={{ minWidth: 0 }}>
+          {tripDates(trip, true)}
+          {arr(trip.regions).length > 0 ? `, through ${arr(trip.regions).map((code) => regionName(code, c.stats, c.life)).join(', ').replace(/, ([^,]*)$/, ' and $1')}` : ''}
+        </div>
+        <Rename vin={c.vin} trip={trip} />
       </div>
 
       <div className="grid3 clear-rail">
@@ -261,14 +265,82 @@ function Body({ c, trip, loading, error }: { c: Ctx; trip: Trip | undefined; loa
   );
 }
 
+/** Lets the household give a trip its own name, or go back to the automatic one. */
+function Rename({ vin, trip }: { vin: string; trip: Trip }) {
+  const names = useTripNames(vin);
+  const custom = trip.id ? names[trip.id] : undefined;
+  const auto = tripTitle(trip);
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  if (!trip.id) return null;
+  const save = async (name: string) => {
+    setBusy(true);
+    setFailed(false);
+    try {
+      await renameTrip(vin, trip.id!, name);
+      setOpen(false);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <button
+        className="btn small"
+        style={{ flex: 'none', marginTop: -4 }}
+        onClick={() => {
+          setValue(custom ?? auto);
+          setFailed(false);
+          setOpen(true);
+        }}
+      >
+        <Icon name="edit" size={16} /> Rename
+      </button>
+      <Sheet open={open} onClose={() => setOpen(false)} title="Rename trip">
+        <form
+          className="col"
+          style={{ gap: 12 }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save(value.trim() === auto ? '' : value);
+          }}
+        >
+          <label className="sub" htmlFor="trip-name">
+            Name
+          </label>
+          <input id="trip-name" className="input" value={value} maxLength={TRIP_NAME_MAX} placeholder={auto} autoFocus enterKeyHint="done" onChange={(e) => setValue(e.target.value)} />
+          {failed && (
+            <div className="sub" role="alert" style={{ color: 'var(--amber)' }}>
+              Couldn't save the name. Check your connection and try again.
+            </div>
+          )}
+          <button className="btn primary" type="submit" disabled={busy}>
+            Save
+          </button>
+          {custom && (
+            <button className="btn" type="button" disabled={busy} onClick={() => void save('')}>
+              Use the automatic name
+            </button>
+          )}
+        </form>
+      </Sheet>
+    </>
+  );
+}
+
 export default function TripDetail() {
   const { id = '' } = useParams();
   const { search } = useLocation();
   const { vehicle } = useData();
   const doc = useDoc<TripsDoc>(vehicle ? `vehicles/${vehicle.vin}/stats/trips` : null);
   const trip = arr(doc.data?.trips).find((t) => t.id === id);
+  const names = useTripNames(vehicle?.vin);
   return (
-    <InsightPage layout="trip" title={trip ? tripTitle(trip) : 'Trip'} need="lifetime" back={{ to: `/insights/trips${search}`, label: 'Trips' }}>
+    <InsightPage layout="trip" title={trip ? tripTitle(trip, names) : 'Trip'} need="lifetime" back={{ to: `/insights/trips${search}`, label: 'Trips' }}>
       {(c) => <Body c={c} trip={trip} loading={doc.loading} error={doc.error} />}
     </InsightPage>
   );

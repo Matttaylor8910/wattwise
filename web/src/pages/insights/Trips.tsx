@@ -6,6 +6,7 @@ import { int } from '../../lib/format';
 import { useDoc } from '../../lib/hooks';
 import { arr, regionName, type Trip, type TripsDoc } from '../../lib/statsTypes';
 import { dayShort } from '../../lib/time';
+import { useTripNames, type TripNames } from '../../lib/tripNames';
 
 /** "Jun 3 to 7", "Jun 28 to Jul 2", "Dec 30, 2025 to Jan 2, 2026" */
 export function tripDates(t: Trip, withYear = false): string {
@@ -18,12 +19,13 @@ export function tripDates(t: Trip, withYear = false): string {
   return `${dayShort(a, crossYear)} to ${dayShort(b, withYear || crossYear)}`;
 }
 
-export const tripTitle = (t: Trip): string => t.title || (arr(t.regions).length ? arr(t.regions).map((code) => regionName(code)).join(', ') : 'Road trip');
+export const tripTitle = (t: Trip, names?: TripNames): string => (t.id && names?.[t.id]) || t.title || (arr(t.regions).length ? arr(t.regions).map((code) => regionName(code)).join(', ') : 'Road trip');
 
 function Body({ c }: { c: Ctx }) {
   const { vin, fmt, link, stats } = c;
   const { data, loading, error } = useDoc<TripsDoc>(`vehicles/${vin}/stats/trips`);
   const trips = useMemo(() => arr(data?.trips).filter((t) => t.id && t.startDay), [data]);
+  const names = useTripNames(vin);
 
   if (loading) return <ListSkeleton rows={6} />;
   if (!trips.length) {
@@ -68,7 +70,7 @@ function Body({ c }: { c: Ctx }) {
               <Link className="row" to={link(`/insights/trips/${encodeURIComponent(t.id!)}`)}>
                 <RowIcon icon="drives" tone={top ? 'lime' : 'plain'} />
                 <span style={{ minWidth: 0, flex: 1 }}>
-                  <span className="t trunc">{tripTitle(t).replace(/,\s*\d+\s+days?$/i, '')}</span>
+                  <span className="t trunc">{names[t.id!] || tripTitle(t).replace(/,\s*\d+\s+days?$/i, '')}</span>
                   <span className="sub trunc" style={{ display: 'block' }}>
                     {sub}
                   </span>

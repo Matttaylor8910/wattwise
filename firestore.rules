@@ -46,6 +46,14 @@ service cloud.firestore {
         allow create, update: if isMember() && carExists() && validLook(request.resource.data);
         allow delete: if isMember();
       }
+      // Names the household gave its trips: { names: { tripId: name }, updatedAt }.
+      match /prefs/trips {
+        allow create, update: if isMember() && carExists()
+          && request.resource.data.keys().hasOnly(['names', 'updatedAt'])
+          && request.resource.data.names is map && request.resource.data.names.size() <= 2000
+          && request.resource.data.updatedAt is timestamp;
+        allow delete: if isMember();
+      }
       match /fitments/{id} {
         allow create: if isMember() && carExists() && validFitment(request.resource.data) && request.resource.data.createdBy == request.auth.uid;
         allow update: if isMember() && validFitment(request.resource.data)

@@ -915,8 +915,15 @@ export function buildTools(ctx: ToolContext): ToolDef[] {
   };
 
   const loadTrips = async (v: Vehicle): Promise<Doc[]> => {
-    const d = (await fs.doc(`vehicles/${v.vin}/stats/trips`).get()).data();
-    return Array.isArray(d?.trips) ? (d.trips as Doc[]) : [];
+    const [stats, prefs] = await Promise.all([fs.doc(`vehicles/${v.vin}/stats/trips`).get(), fs.doc(`vehicles/${v.vin}/prefs/trips`).get()]);
+    const d = stats.data();
+    // Names the household gave its trips replace the automatic titles.
+    const names = (prefs.data()?.names ?? {}) as Record<string, unknown>;
+    const trips = Array.isArray(d?.trips) ? (d.trips as Doc[]) : [];
+    return trips.map((t) => {
+      const own = typeof t.id === 'string' ? names[t.id] : undefined;
+      return typeof own === 'string' && own.trim() ? { ...t, title: own.trim() } : t;
+    });
   };
   const regionNames = (codes: unknown): string[] =>
     (Array.isArray(codes) ? codes : []).filter((c): c is string => typeof c === 'string').map((c) => regionByCode(c)?.name ?? c);
