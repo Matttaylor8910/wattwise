@@ -1,38 +1,5 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { decodePolyline } from '../lib/polyline';
-
-const DayMapLive = lazy(() => import('./DayMapLive'));
-
-/** Browsers allow only so many WebGL maps on a page. Cards beyond this keep their sketch until one frees up. */
-const MAX_LIVE = 6;
-let liveCount = 0;
-const waiting = new Set<() => void>();
-
-function useLiveSlot(want: boolean): boolean {
-  const [has, setHas] = useState(false);
-  useEffect(() => {
-    if (!want) return;
-    let held = false;
-    const take = () => {
-      if (held || liveCount >= MAX_LIVE) return;
-      held = true;
-      liveCount++;
-      waiting.delete(take);
-      setHas(true);
-    };
-    waiting.add(take);
-    take();
-    return () => {
-      waiting.delete(take);
-      if (held) {
-        liveCount--;
-        setHas(false);
-        [...waiting][0]?.();
-      }
-    };
-  }, [want]);
-  return has;
-}
 
 const W = 600;
 const H = 200;
@@ -67,8 +34,8 @@ function sketch(lines: [number, number][][]) {
 
 /**
  * Where the car went on one day: every drive's route on a small map.
- * `polylines` are in the order driven. The live map only exists while the card is near the screen,
- * so a long list of days never holds more than a few maps at once.
+ * `polylines` are in the order driven. The basemap is a picture made by one shared hidden map (lib/mapshot),
+ * asked for when the card nears the screen, so a long list costs no live maps at all.
  */
 export default function DayMap({ polylines, label }: { polylines: string[]; label: string }) {
   const lines = useMemo(() => polylines.map((p) => decodePolyline(p)).filter((c) => c.length >= 2), [polylines]);
@@ -79,12 +46,29 @@ export default function DayMap({ polylines, label }: { polylines: string[]; labe
   useEffect(() => {
     const el = host.current;
     if (!el || !('IntersectionObserver' in window)) return;
-    const io = new IntersectionObserver((entries) => setNear(entries.some((x) => x.isIntersecting)), { rootMargin: '250px' });
+    const io = new IntersectionObserver((entries) => entries.some((x) => x.isIntersecting) && setNear(true), { rootMargin: '400px' });
     io.observe(el);
     return () => io.disconnect();
   }, [sk]);
 
-  const live = useLiveSlot(near && !!sk);
+  const key = useMemo(() => polylines.join('|'), [polylines]);
+  const [shot, setShot] = useState<{ key: string; url: string } | null>(null);
+
+  useEffect(() => {
+    const el = host.current;
+    if (!near || !el || !lines.length) return;
+    const w = Math.round(el.clientWidth);
+    const h = Math.round(el.clientHeight);
+    if (w < 40 || h < 40) return;
+    const k = `${w}x${h}|${key}`;
+    let gone = false;
+    // The map library is a large chunk: load it only once a picture is wanted.
+    void import('../lib/mapshot').then((m) => m.mapShot(k, lines, w, h)).then((url) => !gone && url && setShot({ key, url }));
+    return () => {
+      gone = true;
+    };
+  }, [near, key, lines]);
+  const url = shot?.key === key ? shot.url : null;
 
   if (!sk) return null;
   return (
@@ -96,11 +80,8 @@ export default function DayMap({ polylines, label }: { polylines: string[]; labe
         <circle cx={sk.start[0]} cy={sk.start[1]} r={5} fill="#0C0D0F" stroke="#F3F1EA" strokeWidth={2} />
         <circle cx={sk.end[0]} cy={sk.end[1]} r={5} fill="#F3F1EA" stroke="#F3F1EA" strokeWidth={2} />
       </svg>
-      {live && (
-        <Suspense fallback={null}>
-          <DayMapLive lines={lines} />
-        </Suspense>
-      )}
+      {url && <img className="live" src={url} alt="" decoding="async" />}
+      {url && <span className="credit">&copy; OpenStreetMap</span>}
     </div>
   );
 }
